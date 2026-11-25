@@ -184,6 +184,8 @@ def test_w_build_keeps_every_page_and_writes_the_index(w_root, tmp_path: Path) -
             assert row["split"] == expected.get(store.title_text(i), "w-extra")
             assert row["title_in_body"] in (True, False)
     w = result.report["w"]
+    with CorpusStore.open(result.out_dir) as store:
+        assert store.manifest["l_max"] == w["l_max"] is not None
     assert w["per_split"]["w-test"] == 10 and w["per_split"]["w-val"] == 5
     assert w["split_titles_not_found"] == 0
     windex = WIndex.load(result.out_dir / WINDEX_DIR)

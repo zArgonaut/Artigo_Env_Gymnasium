@@ -33,7 +33,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 import numpy as np
 import pyarrow as pa
@@ -904,14 +904,22 @@ def build(
         # S10 compile
         say(f"S10: compiling {table.num_rows:,} documents")
         report_extra: dict[str, Any] = {}
-        n_docs = _compile(plan, table, out_dir, decontam)
+        w_info: dict[str, Any] | None = None
+        build_l_max: int | None = None
+        if config.kind == "evaluation":
+            assert plan.splits is not None
+            w_info = w_summary(table, plan.splits)
+            build_l_max = cast("int | None", w_info["l_max"])
+        elif config.kind in ("train", "measurement"):
+            build_l_max = config.playability.max_body_tokens
+        n_docs = _compile(plan, table, out_dir, decontam, build_l_max)
         totals.add("compile", n_docs, n_docs)
         for source_id, counter in by_source.items():
             n = _count_source(table, source_id)
             counter.add("compile", n, n)
         if config.kind == "evaluation":
-            assert plan.splits is not None
-            report_extra["w"] = w_summary(table, plan.splits)
+            assert w_info is not None
+            report_extra["w"] = w_info
             windex_hash = _write_windex(plan, out_dir, root)
             report_extra["w"]["windex_hash"] = windex_hash
             say(f"W index written to corpus/{plan.build_id}/{WINDEX_DIR}")
@@ -1084,8 +1092,16 @@ def _dedup(
     return pq.read_table(directory / "docs.parquet", schema=DOC_SCHEMA)
 
 
-def _compile(plan: _Plan, table: pa.Table, out_dir: Path, decontam: Mapping[str, Any]) -> int:
+def _compile(
+    plan: _Plan,
+    table: pa.Table,
+    out_dir: Path,
+    decontam: Mapping[str, Any],
+    l_max: int | None = None,
+) -> int:
+    """Write the compiled corpus; ``l_max`` (observation size L) goes into the manifest if set."""
     config = plan.config
+    extra: dict[str, Any] = {} if l_max is None else {"l_max": int(l_max)}
     writer = CorpusWriter(out_dir, config.tokenizer_hyphen)
     with writer:
         for batch in table.to_batches(max_chunksize=BATCH_ROWS):
@@ -1107,6 +1123,7 @@ def _compile(plan: _Plan, table: pa.Table, out_dir: Path, decontam: Mapping[str,
                 "components": plan.components,
                 "decontam": dict(decontam),
                 "pipeline_version": PIPELINE_VERSION,
+                **extra,
             }
         )
     return writer.n_docs

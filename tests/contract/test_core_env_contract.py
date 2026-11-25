@@ -154,7 +154,7 @@ def test_spec_recreates_the_environment():
 # -- REQ-ENV-008: never truncated ----------------------------------------------------------------
 
 
-def _corpus_with_body(tmp_path, n_body: int, name: str):
+def _corpus_with_body(tmp_path, n_body: int, name: str, manifest_extra=None):
     words = [f"termo{chr(97 + i % 26)}{chr(97 + (i // 26) % 26)}" for i in range(n_body)]
     row = dict.fromkeys(DOC_SCHEMA.names)
     row.update(
@@ -171,7 +171,7 @@ def _corpus_with_body(tmp_path, n_body: int, name: str):
     writer = CorpusWriter(corpus)
     writer.add(row)
     writer.add_lemma_view(get_lemmatizer("open-tables"))
-    writer.finish({"build_id": f"{name}-build"})
+    writer.finish({"build_id": f"{name}-build", **(manifest_extra or {})})
     with CorpusStore.open(corpus) as store:
         vocab = build_vocab(
             store, get_ruleset("canonical"), VocabConfig(numeric_max=0), tmp_path / "vocab"
@@ -193,3 +193,18 @@ def test_body_of_exactly_l_tokens_is_whole_and_one_more_fails(tmp_path):
     corpus, vocab = _corpus_with_body(tmp_path, L + 1, "longer")
     with pytest.raises(ObservationSizeError, match="never truncated"):
         ArtigoCoreEnv(corpus=corpus, vocab=vocab, max_body_tokens=L)
+
+
+@pytest.mark.fast
+@pytest.mark.req("REQ-ENV-008")
+def test_observation_size_comes_from_the_manifest_l_max(tmp_path):
+    corpus, vocab = _corpus_with_body(tmp_path, 40, "with-lmax", {"l_max": 96})
+    env = ArtigoCoreEnv(corpus=corpus, vocab=vocab)
+    assert env.unwrapped.body_tokens == 96
+    obs, _ = env.reset(seed=0)
+    assert obs["body_lemma"].shape == (96,) and obs["n_tokens"][0] == 40
+    env.close()
+    corpus, vocab = _corpus_with_body(tmp_path, 40, "without-lmax")
+    env = ArtigoCoreEnv(corpus=corpus, vocab=vocab)
+    assert env.unwrapped.body_tokens == 16384
+    env.close()

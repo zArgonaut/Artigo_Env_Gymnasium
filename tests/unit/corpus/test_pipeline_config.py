@@ -301,3 +301,16 @@ def test_unknown_shard_is_an_error(news_root: Path) -> None:
             data_root=news_root,
             sources=synthetic_sources(),
         )
+
+
+@pytest.mark.fast
+@pytest.mark.req("REQ-ENV-008", "REQ-COR-016")
+def test_measurement_build_writes_l_max_from_the_playability_cap(news_root: Path) -> None:
+    sources = synthetic_sources()
+    result = build(
+        config(playability=PlayabilityConfig(max_body_tokens=5000)),
+        data_root=news_root,
+        sources=sources,
+    )
+    with CorpusStore.open(result.out_dir) as store:
+        assert store.manifest["l_max"] == 5000

@@ -10,7 +10,7 @@ playability:
   max_title_content: 6
   require_title_lemmas_in_body: all  # all | none
   min_body_tokens: 150
-  max_body_tokens: 16384  # L_max ([LOCAL-OBS-1]); set to the value printed by data w-splits
+  max_body_tokens: 26624  # L_max measured on W-test + W-val (W build 76805bea47a41e4d)
 tokenizer_hyphen: split
 stopwords:
   kind: game227

@@ -50,7 +50,7 @@ def test_real_manifest_loads_with_expected_sources():
         "demo_synthetic",
     ]
     cc = sources["cc_news_pt"]
-    assert cc.state == "pending" and not cc.trainable
+    assert cc.state == "accepted" and cc.trainable
     assert cc.revision == "98c2d2ab1c43c232f51da9f56ea7f03e08636286"
     assert [f.path.rsplit("/", 1)[1] for f in cc.files] == [
         "0003.parquet",
@@ -100,9 +100,10 @@ def test_pending_source_is_refused_for_training():
 
 
 @pytest.mark.req("REQ-COR-002")
-def test_real_cc_news_is_not_trainable_yet():
+def test_real_cc_news_is_trainable_and_pending_sources_are_not():
+    require_trainable(get_source("cc_news_pt"))
     with pytest.raises(ArtigoEnvError):
-        require_trainable(get_source("cc_news_pt"))
+        require_trainable(get_source("recognasumm"))
 
 
 @pytest.mark.req("REQ-COR-002")
