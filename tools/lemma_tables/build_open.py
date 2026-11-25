@@ -33,6 +33,7 @@ from pathlib import Path
 import regex
 
 from artigo_env.core.paths import data_path
+from artigo_env.text.stopwords import parse_stopwords
 
 TABLE_NAME = "open-tables"
 TABLE_SOURCE = (
@@ -40,6 +41,8 @@ TABLE_SOURCE = (
     "CC-News PT form frequencies; built by tools/lemma_tables/build_open.py"
 )
 REPO_ROOT = Path(__file__).resolve().parents[2]
+MANUAL_GRAMMAR = Path(__file__).resolve().parent / "manual_grammar.tsv"
+STOPWORDS_FILE = REPO_ROOT / "src" / "artigo_env" / "assets" / "stopwords" / "game227.txt"
 DEFAULT_OUT_DIR = REPO_ROOT / "src" / "artigo_env" / "assets" / "lemmatizers" / "open-tables"
 NOMINAL_CLASSES = ("N", "A")
 STEM = ".+?"  # prefix of the plural and gender rule sets: at least one letter is kept
@@ -842,8 +845,39 @@ def group_forms(rules: Sequence[Sequence[str]]) -> list[list[str]]:
     return out
 
 
+def read_manual_grammar(
+    path: Path, stopwords: Iterable[str] = ()
+) -> tuple[list[tuple[str, str]], list[str]]:
+    """Hand-written ``form<TAB>lemma`` grammar facts; returns ``(entries, ignored_stopwords)``.
+
+    Blank lines and ``#`` comments are skipped; stopword forms are ignored (the game never
+    lemmatizes them) and reported so the build can print a note. Entries are sorted, so the
+    result does not depend on the file order.
+    """
+    blocked = set(stopwords)
+    entries: dict[str, str] = {}
+    ignored: list[str] = []
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        parts = line.split("	")
+        if len(parts) != 2 or not all(parts):
+            raise ValueError(f"{path.name}:{number}: expected form<TAB>lemma")
+        form, lemma = parts
+        if form in blocked:
+            ignored.append(form)
+            continue
+        if entries.get(form, lemma) != lemma:
+            raise ValueError(f"{path.name}:{number}: conflicting lemma for {form!r}")
+        entries[form] = lemma
+    return sorted(entries.items()), sorted(ignored)
+
+
 def build_tables(
-    lexicon: Lexicon, freq: Mapping[str, int], policy: Policy = DEFAULT_POLICY
+    lexicon: Lexicon,
+    freq: Mapping[str, int],
+    policy: Policy = DEFAULT_POLICY,
+    manual: Sequence[tuple[str, str]] = (),
 ) -> tuple[dict[str, object], dict[str, int]]:
     plan = plan_verbs(lexicon, freq, policy)
     irregular_rules = [list(r) for r in plan.irregular]
@@ -864,6 +898,17 @@ def build_tables(
     irregular_members.append(
         {"type": "indexed", "prefix": "", "suffix": "", "rules": group_forms(irregular_rules)}
     )
+    if manual:
+        # Hand-written grammar facts win over every generated rule: first member of the stage.
+        irregular_members.insert(
+            0,
+            {
+                "type": "indexed",
+                "prefix": "",
+                "suffix": "",
+                "rules": group_forms([[form, lemma, ""] for form, lemma in manual]),
+            },
+        )
     if not policy.expand_prefixes:
         for prefix, rules in plan.prefixed:
             listed_rules = [list(r) for r in rules]
@@ -939,6 +984,7 @@ def build_tables(
     stats["gender_rules"] = len(gender_rules)
     stats["gender_whole_words"] = len(whole)
     stats["gender_exceptions"] = sum(r[2].count("|") + 1 for r in gender_rules if r[2])
+    stats["manual_grammar"] = len(manual)
     return tables, stats
 
 
@@ -969,7 +1015,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     freq_path = args.freq or data_path("measurements", "cc-news-form-freq.tsv")
     lexicon = read_morphobr(morphobr)
     freq = read_frequencies(freq_path)
-    tables, stats = build_tables(lexicon, freq, DEFAULT_POLICY)
+    stopwords = parse_stopwords(STOPWORDS_FILE.read_text(encoding="utf-8").splitlines())
+    manual, ignored = read_manual_grammar(MANUAL_GRAMMAR, stopwords)
+    if ignored:
+        print(f"note: manual grammar entries ignored (stopwords): {', '.join(ignored)}")
+    tables, stats = build_tables(lexicon, freq, DEFAULT_POLICY, manual)
     text = dump_tables(tables)
     out_dir: Path = args.out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -990,6 +1040,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "lower-cased (tools/lemma_tables/make_frequencies.py)",
                 "sha256": sha256_file(freq_path),
                 "forms": len(freq),
+            },
+            "manual_grammar": {
+                "description": "hand-written Portuguese grammar facts (possessives, gendered "
+                "cardinals), applied with the highest priority",
+                "file": "tools/lemma_tables/manual_grammar.tsv",
+                "sha256": sha256_file(MANUAL_GRAMMAR),
+                "entries": len(manual),
+                "ignored_stopwords": ignored,
             },
         },
         "policy": asdict(DEFAULT_POLICY),

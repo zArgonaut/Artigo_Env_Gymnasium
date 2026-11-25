@@ -1,0 +1,48 @@
+# Hand-written Portuguese grammar facts that MorphoBr does not list (form<TAB>lemma).
+# Source: Portuguese grammar only; nothing here is copied from the game's outputs or tables.
+# Applied by build_open.py with the highest priority (before every generated rule).
+# Forms that are stopwords (game227) are ignored by the builder. Only correctly written
+# (accented) forms are listed; the table never lists de-accented variants.
+
+# Possessive pronouns inflect for gender and number; the lemma is the masculine singular.
+meu	meu
+minha	meu
+meus	meu
+minhas	meu
+teu	teu
+tua	teu
+teus	teu
+tuas	teu
+seu	seu
+sua	seu
+seus	seu
+suas	seu
+nosso	nosso
+nossa	nosso
+nossos	nosso
+nossas	nosso
+vosso	vosso
+vossa	vosso
+vossos	vosso
+vossas	vosso
+
+# Cardinal numerals with a feminine form: the lemma is the masculine form
+# (for the hundreds, the masculine plural, which is their citation form).
+dois	dois
+duas	dois
+duzentos	duzentos
+duzentas	duzentos
+trezentos	trezentos
+trezentas	trezentos
+quatrocentos	quatrocentos
+quatrocentas	quatrocentos
+quinhentos	quinhentos
+quinhentas	quinhentos
+seiscentos	seiscentos
+seiscentas	seiscentos
+setecentos	setecentos
+setecentas	setecentos
+oitocentos	oitocentos
+oitocentas	oitocentos
+novecentos	novecentos
+novecentas	novecentos

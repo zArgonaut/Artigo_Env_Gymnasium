@@ -1,6 +1,6 @@
 {
   "name": "open-tables",
-  "tables_sha256": "c07bba7f3a95e5db690652af1d9fb7b9e9eed664c64c02766c88d1ca4206378e",
+  "tables_sha256": "4160b98d802ef944b3d25c48d797a3cf19900efccce57ac56fcb8de27a99e0c6",
   "inputs": {
     "morphobr": {
       "source": "https://github.com/LR-POR/MorphoBr",
@@ -95,6 +95,13 @@
       "description": "CC-News PT sample, tokenized with artigo_env.text.tokenize, lower-cased (tools/lemma_tables/make_frequencies.py)",
       "sha256": "623733b5bc90a684a462e3e661748d18854d6e68e0050ee8a1c549f9a4c8ae68",
       "forms": 600424
+    },
+    "manual_grammar": {
+      "description": "hand-written Portuguese grammar facts (possessives, gendered cardinals), applied with the highest priority",
+      "file": "tools/lemma_tables/manual_grammar.tsv",
+      "sha256": "90a60c5ec64765f69c5091126f467d7dc4d4b61f858fed445096184861089537",
+      "entries": 38,
+      "ignored_stopwords": []
     }
   },
   "policy": {
@@ -511,6 +518,7 @@
     "plural_exceptions": 4150,
     "gender_rules": 28,
     "gender_whole_words": 36,
-    "gender_exceptions": 5861
+    "gender_exceptions": 5861,
+    "manual_grammar": 38
   }
 }

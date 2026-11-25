@@ -11,6 +11,27 @@
      "prefix": "",
      "suffix": "",
      "rules": [
+      ["d(?:ois|uas)", "dois", ""],
+      ["d(?:uzentas|uzentos)", "duzentos", ""],
+      ["m(?:inhas|inha|eus|eu)", "meu", ""],
+      ["n(?:ossas|ossos|ossa|osso)", "nosso", ""],
+      ["n(?:ovecentas|ovecentos)", "novecentos", ""],
+      ["o(?:itocentas|itocentos)", "oitocentos", ""],
+      ["q(?:uatrocentas|uatrocentos)", "quatrocentos", ""],
+      ["q(?:uinhentas|uinhentos)", "quinhentos", ""],
+      ["s(?:eiscentas|eiscentos)", "seiscentos", ""],
+      ["s(?:etecentas|etecentos)", "setecentos", ""],
+      ["s(?:eus|uas|eu|ua)", "seu", ""],
+      ["t(?:eus|uas|eu|ua)", "teu", ""],
+      ["t(?:rezentas|rezentos)", "trezentos", ""],
+      ["v(?:ossas|ossos|ossa|osso)", "vosso", ""]
+     ]
+    },
+    {
+     "type": "indexed",
+     "prefix": "",
+     "suffix": "",
+     "rules": [
       ["a(?:bulamos|bulais|bulamo|bulam|buli)", "abolir", ""],
       ["a(?:bstivéssemos|bstivéramos|bstivésseis|bstenhamos|bsteríamos|bstiverdes|bstivermos|bstivessem|bstivesses|bstivestes|bstivéreis|bstínhamos|bstenhais|bstenhamo|bsteremos|bsteríeis|bstivemos|bstiveram|bstiveras|bstiverem|bstiveres|bstivesse|bstiveste|bstínheis|bsteidas|bsteidos|bstendes|bstenham|bstenhas|bsterdes|bstereis|bsteriam|bsterias|bstermos|bstinham|bstinhas|bstivera|bsteida|bsteido|bstemos|bstende|bstendo|bstenha|bstenho|bsterei|bsterem|bsteres|bsteria|bsterás|bsterão|bstidas|bstidos|bstinha|bstiver|bsterá|bsteve|bstida|bstido|bstive|bsténs|bster|bstém|bstêm)", "abster", ""],
       ["a(?:bstraiamos|bstraíssem|bstraísses|bstraístes|bstraiais|bstraiamo|bstraídas|bstraídos|bstraímos|bstraíram|bstraíras|bstraírem|bstraíres|bstraísse|bstraíste|bstraíam|bstraías|bstraída|bstraído|bstraíra|bstraía|bstraís|bstraí)", "abstrair", ""],

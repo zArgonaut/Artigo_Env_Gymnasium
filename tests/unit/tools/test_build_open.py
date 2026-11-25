@@ -134,3 +134,35 @@ def test_build_is_deterministic():
     second = build_open.dump_tables(_build()[0])
     assert first == second
     assert first.encode("utf-8") == second.encode("utf-8")
+
+
+@pytest.mark.req("REQ-TXT-012")
+def test_manual_grammar_overrides_generated_rules_and_skips_stopwords(tmp_path):
+    grammar = tmp_path / "grammar.tsv"
+    grammar.write_text(
+        "# comment\n\nsua\tseu\nduas\tdois\nminhas\tmeu\ntrezentas\ttrezentos\numa\tum\n",
+        encoding="utf-8",
+    )
+    manual, ignored = build_open.read_manual_grammar(grammar, {"um", "uma"})
+    assert ignored == ["uma"]
+    assert ("uma", "um") not in manual
+    tables, stats = build_open.build_tables(_lexicon(), FREQUENCIES, POLICY, manual)
+    assert stats["manual_grammar"] == 4
+    lemmatizer = RuleLemmatizer("synthetic", tables_from_dict(tables))
+    assert {w: lemmatizer.lemma(w) for w in ("sua", "duas", "minhas", "trezentas", "uma")} == {
+        "sua": "seu",
+        "duas": "dois",
+        "minhas": "meu",
+        "trezentas": "trezentos",
+        "uma": "uma",  # ignored entry: the generated rules (none apply) leave it alone
+    }
+    assert tables == build_open.build_tables(_lexicon(), FREQUENCIES, POLICY, manual)[0]
+
+
+@pytest.mark.req("REQ-TXT-012")
+def test_packaged_open_tables_know_possessives_and_gendered_numerals():
+    from artigo_env.text.lemmatizers import get_lemmatizer
+
+    lemmatizer = get_lemmatizer("open-tables")
+    expected = {"sua": "seu", "duas": "dois", "minhas": "meu", "trezentas": "trezentos"}
+    assert {form: lemmatizer.lemma(form) for form in expected} == expected
