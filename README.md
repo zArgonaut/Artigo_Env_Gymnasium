@@ -71,7 +71,7 @@ uv run artigo-env play --title "Rio Taquirama" --text-file my_article.txt --rule
 
 ## Observation
 
-`L` is the maximum body length of the corpus build, read from the build manifest (`l_max`; 16,384 for builds without it, such as the demo, and 26,624 for the real corpora, measured on W-test and W-val), `Tt = 32` title tokens, `T = 400` steps.
+`L` is the maximum body length of the corpus build, read from the build manifest (`l_max`: 1,024 for the packaged demo, 26,624 for the real corpora, measured on W-test and W-val; 16,384 for builds without the key), `Tt = 32` title tokens, `T = 400` steps.
 
 | Key | Shape | Content |
 |---|---|---|

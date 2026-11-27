@@ -208,3 +208,53 @@ def test_observation_size_comes_from_the_manifest_l_max(tmp_path):
     env = ArtigoCoreEnv(corpus=corpus, vocab=vocab)
     assert env.unwrapped.body_tokens == 16384
     env.close()
+
+
+@pytest.mark.fast
+@pytest.mark.req("REQ-SCN-002")
+def test_match_w_target_comes_from_the_w_build_of_a_training_corpus(tmp_path, monkeypatch):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    data_root = tmp_path / "data"
+    w_dir = data_root / "corpus" / "wbuild"
+    w_dir.mkdir(parents=True)
+    pq.write_table(
+        pa.table(
+            {"split": ["w-pool", "w-pool", "w-pool", "w-val"], "n_title_content": [1, 1, 3, 2]}
+        ),
+        w_dir / "docs.parquet",
+    )
+    monkeypatch.setenv("ARTIGO_DATA_ROOT", str(data_root))
+    words = [f"termo{chr(97 + i % 26)}{chr(97 + (i // 26) % 26)}" for i in range(40)]
+    corpus = tmp_path / "train"
+    writer = CorpusWriter(corpus)
+    for k in range(3):
+        row = dict.fromkeys(DOC_SCHEMA.names)
+        row.update(
+            source_id="synthetic",
+            doc_id=f"t-{k}",
+            title="Termoaa",
+            body=" ".join(words),
+            license_id="MIT",
+            provenance="{}",
+            domain="synthetic",
+            split="train",
+            n_title_content=1,
+        )
+        writer.add(row)
+    writer.add_lemma_view(get_lemmatizer("open-tables"))
+    writer.finish(
+        {"build_id": "train-build", "decontam": {"status": "applied", "w_index": "wbuild"}}
+    )
+    with CorpusStore.open(corpus) as store:
+        vocab = build_vocab(
+            store,
+            get_ruleset("canonical"),
+            VocabConfig(numeric_max=0, min_doc_freq=1),
+            tmp_path / "vocab",
+        )
+    env = ArtigoCoreEnv(corpus=str(corpus), vocab=str(vocab), scenario="train-default")
+    assert env._target_shares == pytest.approx([2 / 3, 0.0, 1 / 3, 0.0])
+    env.reset(seed=0)
+    env.close()

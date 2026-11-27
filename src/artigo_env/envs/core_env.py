@@ -34,6 +34,7 @@ from typing import Any, SupportsFloat
 import gymnasium as gym
 import numpy as np
 import numpy.typing as npt
+import pyarrow.parquet as pq
 from gymnasium import spaces
 from gymnasium.error import ResetNeeded
 
@@ -231,6 +232,13 @@ def doc_columns(store: CorpusStore) -> tuple[DocColumns, npt.NDArray[np.int64]]:
     return DocColumns.from_mapping(data), data["n_title_tokens"]
 
 
+def title_shares(n_title_content: npt.NDArray[np.int64]) -> list[float]:
+    """Shares of titles with 1, 2, 3 and >= 4 content words (the ``match-w`` target)."""
+    buckets = np.clip(n_title_content, 1, N_TITLE_BUCKETS) - 1
+    counts = np.bincount(buckets, minlength=N_TITLE_BUCKETS)
+    return [float(c) for c in counts / counts.sum()]
+
+
 # -- environment -------------------------------------------------------------------------------
 
 
@@ -397,14 +405,28 @@ class ArtigoCoreEnv(gym.Env[Obs, np.int64]):
         if self.scenario.title_distribution != "match-w" or self.scenario.is_evaluation:
             return None
         pool = columns.split == "w-pool"
-        if not pool.any():
+        if pool.any():
+            return title_shares(columns.n_title_content[pool])
+        # A training build has no W split: take w-pool from the W build that decontaminated it.
+        decontam = self._require_store().manifest.get("decontam") or {}
+        w_build = decontam.get("w_index") if isinstance(decontam, Mapping) else None
+        w_dir = data_path("corpus", str(w_build)) if w_build else None
+        if w_dir is None or not (w_dir / "docs.parquet").is_file():
             raise ArtigoEnvError(
                 f"scenario {self.scenario.name!r} uses title_distribution='match-w', which needs "
-                f"the 'w-pool' split in the corpus build {self.corpus_build!r}; it has none"
+                f"the 'w-pool' split: corpus build {self.corpus_build!r} has none and its W build "
+                f"({w_build!r}) is not available under the data root"
             )
-        buckets = np.clip(columns.n_title_content[pool], 1, N_TITLE_BUCKETS) - 1
-        counts = np.bincount(buckets, minlength=N_TITLE_BUCKETS)
-        return [float(c) for c in counts / counts.sum()]
+        table = pq.read_table(w_dir / "docs.parquet", columns=["split", "n_title_content"])
+        splits = np.asarray(table.column("split").to_pylist(), dtype=object)
+        n_content = np.asarray(
+            [0 if v is None else int(v) for v in table.column("n_title_content").to_pylist()],
+            dtype=np.int64,
+        )
+        in_pool = splits == "w-pool"
+        if not in_pool.any():
+            raise ArtigoEnvError(f"W build {w_build!r} has no 'w-pool' split")
+        return title_shares(n_content[in_pool])
 
     def _new_sampler(self, base_seed: int) -> Sampler:
         sampler = make_sampler(
