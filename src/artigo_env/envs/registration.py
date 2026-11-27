@@ -10,7 +10,7 @@ import gymnasium as gym
 
 ENV_ID = "ArtigoEnv-v0"
 ENTRY_POINT = "artigo_env.envs:ArtigoCoreEnv"
-MAX_EPISODE_STEPS = 400  # T_max ([LOCAL-TMAX-1]); equals ArtigoCoreEnv's max_steps default
+MAX_EPISODE_STEPS = 400  # T_max, fixed at 400 (AMD-005); equals ArtigoCoreEnv's max_steps default
 DEFAULT_KWARGS = {"corpus": "demo", "ruleset": "canonical", "scenario": "demo"}
 
 
