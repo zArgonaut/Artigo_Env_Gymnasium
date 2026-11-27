@@ -784,6 +784,37 @@ def _empty_batch() -> pa.RecordBatch:
     return pa.RecordBatch.from_pylist([], schema=DOC_SCHEMA)
 
 
+TAKE_ROWS = 50_000  # rows gathered per take when reordering a whole build
+
+
+def _sort_by_doc(table: pa.Table) -> pa.Table:
+    """``table`` ordered by (source_id, doc_id); works past 2 GiB of text.
+
+    ``take`` on a multi-chunk ``string`` column concatenates the chunks and overflows its
+    32-bit offsets once the texts pass 2 GiB. The string columns are therefore widened to
+    ``large_string`` for the reordering, gathered in slices of ``TAKE_ROWS`` rows and cast
+    back to ``DOC_SCHEMA`` slice by slice. The output may have several chunks.
+    """
+    order = pc.sort_indices(
+        table.select(["source_id", "doc_id"]),
+        sort_keys=[("source_id", "ascending"), ("doc_id", "ascending")],
+    )
+    if table.num_rows <= TAKE_ROWS:
+        return table.take(order)
+    wide = pa.schema(
+        [
+            pa.field(f.name, pa.large_string(), f.nullable) if pa.types.is_string(f.type) else f
+            for f in table.schema
+        ]
+    )
+    widened = table.cast(wide)
+    parts = [
+        widened.take(order.slice(start, TAKE_ROWS)).cast(table.schema)
+        for start in range(0, len(order), TAKE_ROWS)
+    ]
+    return pa.concat_tables(parts)
+
+
 def _run_stage_on_table(
     stage: PipelineStage, table: pa.Table, ctx: BuildContext
 ) -> tuple[pa.Table, dict[str, int]]:
@@ -925,7 +956,7 @@ def build(
             for source_id, counter in by_source.items():
                 n = _count_source(table, source_id)
                 counter.add(stage.name, n, n, removed={})
-        table = table.sort_by([("source_id", "ascending"), ("doc_id", "ascending")])
+        table = _sort_by_doc(table)
 
         # S10 compile
         say(f"S10: compiling {table.num_rows:,} documents")

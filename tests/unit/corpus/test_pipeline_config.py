@@ -314,3 +314,34 @@ def test_measurement_build_writes_l_max_from_the_playability_cap(news_root: Path
     )
     with CorpusStore.open(result.out_dir) as store:
         assert store.manifest["l_max"] == 5000
+
+
+@pytest.mark.fast
+@pytest.mark.req("REQ-COR-016")
+def test_sort_by_doc_gathers_in_slices_and_keeps_the_schema(monkeypatch):
+    import pyarrow as pa
+
+    from artigo_env.corpus import pipeline
+
+    monkeypatch.setattr(pipeline, "TAKE_ROWS", 3)
+    first = pa.table({"source_id": ["b", "a", "b"], "doc_id": ["2", "3", "1"], "body": ["x"] * 3})
+    second = pa.table(
+        {"source_id": ["a", "a", "b", "a"], "doc_id": ["1", "2", "0", "0"]}
+    ).append_column("body", pa.array(["y"] * 4))
+    table = pa.concat_tables([first, second])
+    result = pipeline._sort_by_doc(table)
+    keys = list(
+        zip(
+            result.column("source_id").to_pylist(), result.column("doc_id").to_pylist(), strict=True
+        )
+    )
+    assert keys == [
+        ("a", "0"),
+        ("a", "1"),
+        ("a", "2"),
+        ("a", "3"),
+        ("b", "0"),
+        ("b", "1"),
+        ("b", "2"),
+    ]
+    assert result.schema == table.schema
