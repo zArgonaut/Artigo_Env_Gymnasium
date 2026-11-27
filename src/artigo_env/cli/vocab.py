@@ -4,15 +4,24 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import TextIO
+
+import numpy as np
 
 from artigo_env.core.config import canonical_json
 from artigo_env.core.errors import ArtigoEnvError
 from artigo_env.core.paths import data_path
 from artigo_env.core.vocab import Vocabulary
 from artigo_env.corpus.store import CorpusStore
-from artigo_env.corpus.vocab import VocabConfig, build_vocab, title_coverage, with_max_size
+from artigo_env.corpus.vocab import (
+    COUNTS_MODES,
+    VocabConfig,
+    build_vocab,
+    title_coverage,
+    with_max_size,
+)
 from artigo_env.engine.rulesets import PRESETS, Ruleset, get_ruleset
 
 
@@ -32,6 +41,13 @@ def add_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) 
         "--lexicon", type=Path, default=None, help="UTF-8 file with one lexicon form per line"
     )
     build.add_argument("--max-size", type=int, default=None, help="maximum |V|")
+    build.add_argument(
+        "--counts",
+        choices=COUNTS_MODES,
+        default="train",
+        help="membership counts: the training partition only (train, default) or also every "
+        "ingested text of the build (all; needs a corpus built with vocab_counts)",
+    )
     build.add_argument(
         "--out-root", type=Path, default=None, help="output root (default: ARTIGO_DATA_ROOT/vocab)"
     )
@@ -67,10 +83,22 @@ def _lexicon_lines(path: Path) -> Iterator[str]:
                 yield word
 
 
+def _train_origins(vocab: Vocabulary) -> dict[str, int]:
+    """Origins of a counts="train" vocabulary: lexicon-only lemmas are those never seen in train."""
+    lexical = ~np.asarray(vocab.is_numeric)
+    seen = np.asarray(vocab.freq) > 0
+    return {
+        "train": int((lexical & seen).sum()),
+        "all_only": 0,
+        "lexicon_only": int((lexical & ~seen).sum()),
+        "numeric": int(vocab.is_numeric.sum()),
+    }
+
+
 def run_build(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
     try:
         ruleset = get_ruleset(args.ruleset)
-        config = with_max_size(VocabConfig(), args.max_size)
+        config = replace(with_max_size(VocabConfig(), args.max_size), counts=args.counts)
         out_root = args.out_root if args.out_root is not None else data_path("vocab")
         if args.lexicon is not None and not args.lexicon.is_file():
             stdout.write(f"error: lexicon file not found: {args.lexicon}\n")
@@ -80,12 +108,18 @@ def run_build(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
             path = build_vocab(store, ruleset, config, out_root, lexicon_forms=lexicon)
         with Vocabulary.open(path) as vocab:
             manifest = vocab.manifest
+            counts = manifest.get("counts", "train")
+            origins = manifest.get("origins") or _train_origins(vocab)
             stdout.write(
                 f"vocab {vocab.vocab_id}: |V|={vocab.size} ({manifest['n_numeric']} numeric), "
                 f"|S|={vocab.n_stop}, |F|={vocab.n_forms}\n"
                 f"  build {manifest['build_id']} ({manifest['partition']}, "
                 f"{manifest['n_train_docs']} docs), ruleset {manifest['ruleset_name']}, "
                 f"{manifest['n_lexicon_forms']} lexicon forms\n"
+                f"  counts {counts}: {origins['train']} actions from train, "
+                f"{origins['all_only']} from all texts only, "
+                f"{origins['lexicon_only']} from the lexicon only, "
+                f"{origins['numeric']} numeric\n"
                 f"  {path}\n"
             )
     except (ArtigoEnvError, ValueError, OSError) as error:

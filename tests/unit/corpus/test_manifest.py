@@ -52,11 +52,8 @@ def test_real_manifest_loads_with_expected_sources():
     cc = sources["cc_news_pt"]
     assert cc.state == "accepted" and cc.trainable
     assert cc.revision == "98c2d2ab1c43c232f51da9f56ea7f03e08636286"
-    assert [f.path.rsplit("/", 1)[1] for f in cc.files] == [
-        "0003.parquet",
-        "0022.parquet",
-        "0045.parquet",
-    ]
+    names = [f.path.rsplit("/", 1)[1] for f in cc.files]
+    assert names == [f"{i:04d}.parquet" for i in range(58)]
     assert all(f.size > 0 and len(f.sha256) == 64 for f in cc.files)
     assert cc.redistributable is False and cc.variant is None
     assert cc.column("body") == "text" and cc.column("id") is None

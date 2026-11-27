@@ -18,5 +18,6 @@ lemmatizer: open-tables  # playability lemmatizer (title in body)
 lemma_views: [open-tables, identity]
 optional_lemma_views: []
 # Build id of the W corpus (configs/corpus/w-v1.yaml); its windex/ decontaminates this build.
-w_index: null
+w_index: 25532546ad9a5834
+vocab_counts: true  # word-list counts over every ingested text (V, --counts all)
 workers: null  # null = CPU count minus 2; never changes the output

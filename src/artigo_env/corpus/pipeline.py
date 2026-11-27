@@ -4,7 +4,9 @@ Passes of a build (plan F3, WP3.5 and decision 3):
 
 * P1, one task per shard, in parallel: S1 ingest -> S2 origin -> S3 normalize -> S4 tokenize ->
   S5 playable (or, for evaluation builds, the W eligibility stage), written to
-  ``work/<build_id>/playable/<source>/<shard>/`` with a ``_DONE`` marker;
+  ``work/<build_id>/playable/<source>/<shard>/`` with a ``_DONE`` marker; with ``vocab_counts``
+  the surface-form counts of every document that survived S4 go to
+  ``work/<build_id>/vocab_counts/<source>/<shard>/`` first (``vocab_counts.py``);
 * P2, S6 decontamination against a W index in three passes (A interest, B document frequency,
   C judgement), each per shard and checkpointed;
 * P3, S7 dedup over the whole build (``dedup.py``), then S8 annotate and S9 partition;
@@ -86,6 +88,13 @@ from artigo_env.corpus.types import (
     raw_to_row,
     to_batch,
 )
+from artigo_env.corpus.vocab_counts import (
+    COUNTS_FILE,
+    VOCAB_COUNTS_VERSION,
+    FormCounter,
+    merge_shard_counts,
+    write_shard_counts,
+)
 from artigo_env.corpus.wset import (
     BODY_CAP,
     EMPTY_CLEANER,
@@ -160,6 +169,7 @@ class CorpusConfig(ConfigBase):
     w_index: str | None = None
     w_splits: str | None = None
     workers: int | None = None
+    vocab_counts: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name.strip():
@@ -193,16 +203,23 @@ class CorpusConfig(ConfigBase):
             raise ValueError("an evaluation build is W itself: w_index must be null")
         if self.kind != "evaluation" and self.w_splits is not None:
             raise ValueError("w_splits applies only to evaluation builds")
+        if not isinstance(self.vocab_counts, bool):
+            raise ValueError("vocab_counts must be true or false")
+        if self.vocab_counts and self.kind not in ("train", "measurement"):
+            raise ValueError("vocab_counts applies only to train and measurement builds")
 
     def identity(self) -> dict[str, Any]:
         """The configuration as it enters the ``build_id``.
 
         ``workers`` never changes the output and the ``w_splits`` location does not matter:
-        the split file enters the ``build_id`` by its SHA-256.
+        the split file enters the ``build_id`` by its SHA-256. ``vocab_counts`` is left out while
+        it is off, so configs written before the field existed keep their ``build_id``.
         """
         data = self.to_dict()
         data.pop("workers")
         data.pop("w_splits")
+        if not self.vocab_counts:
+            data.pop("vocab_counts")
         return data
 
 
@@ -289,6 +306,7 @@ class ShardTask:
     ctx: BuildContext
     out_dir: Path
     splits: Mapping[str, str] | None = None
+    counts_dir: Path | None = None  # per-shard vocabulary counts (``vocab_counts`` builds)
 
 
 @dataclass(frozen=True)
@@ -389,6 +407,7 @@ def run_playable_shard(task: ShardTask) -> ShardOutcome:
     counter = StageCounter()
     out = task.out_dir
     _replace_dir(out)
+    form_counter = None if task.counts_dir is None else FormCounter(task.ctx.tokenizer_hyphen)
     tmp = out / "docs.parquet.tmp"
     writer = _parquet_writer(tmp)
     try:
@@ -400,11 +419,17 @@ def run_playable_shard(task: ShardTask) -> ShardOutcome:
                 result = stage.run(batch, task.ctx)
                 batch = result.batch
                 counter.add(stage.name, n_in, batch.num_rows, result.removed)
+                if form_counter is not None and stage.name == TokenizeStage.name:
+                    form_counter.add_batch(batch)
             if batch.num_rows:
                 writer.write_batch(batch)
     finally:
         writer.close()
     tmp.replace(out / "docs.parquet")
+    if form_counter is not None:
+        assert task.counts_dir is not None
+        _replace_dir(task.counts_dir)
+        write_shard_counts(form_counter, task.counts_dir)  # complete before the playable _DONE
     if not counter.stages:  # an empty shard still reports every stage
         counter.add("ingest", 0, 0)
         for stage in stages:
@@ -687,6 +712,8 @@ def _plan(config: CorpusConfig, sources: Mapping[str, SourceManifestEntry], root
         "lemma_views": views,
         "w_splits": splits_hash,
     }
+    if config.vocab_counts:
+        components["vocab_counts"] = VOCAB_COUNTS_VERSION
     identity = build_id(config, infos, windex_hash, components)
     return _Plan(
         config,
@@ -828,10 +855,19 @@ def build(
         tasks: list[ShardTask] = []
         for entry, shard in plan.shards:
             directory = _shard_dir(work, "playable", entry.id, shard.shard_id)
-            if (directory / DONE).is_file():
+            counts_dir = (
+                _shard_dir(work, "vocab_counts", entry.id, shard.shard_id)
+                if config.vocab_counts
+                else None
+            )
+            if (directory / DONE).is_file() and (
+                counts_dir is None or (counts_dir / DONE).is_file()
+            ):
                 reused += 1
                 continue
-            tasks.append(ShardTask(config.kind, entry, shard, plan.ctx, directory, plan.splits))
+            tasks.append(
+                ShardTask(config.kind, entry, shard, plan.ctx, directory, plan.splits, counts_dir)
+            )
         if reused:
             say(f"P1: reusing {reused} finished shard(s)")
         for outcome in runner.map(run_playable_shard, tasks):
@@ -903,6 +939,18 @@ def build(
 
         # S10 compile
         say(f"S10: compiling {table.num_rows:,} documents")
+        counts_file: Path | None = None
+        counts_info: dict[str, int] | None = None
+        if config.vocab_counts:
+            counts_file = work / COUNTS_FILE
+            counts_info = merge_shard_counts(
+                [_shard_dir(work, "vocab_counts", e.id, s.shard_id) for e, s in plan.shards],
+                counts_file,
+            )
+            say(
+                f"S10: vocabulary counts of {counts_info['n_docs']:,} documents, "
+                f"{counts_info['n_forms']:,} forms"
+            )
         report_extra: dict[str, Any] = {}
         w_info: dict[str, Any] | None = None
         build_l_max: int | None = None
@@ -912,7 +960,7 @@ def build(
             build_l_max = cast("int | None", w_info["l_max"])
         elif config.kind in ("train", "measurement"):
             build_l_max = config.playability.max_body_tokens
-        n_docs = _compile(plan, table, out_dir, decontam, build_l_max)
+        n_docs = _compile(plan, table, out_dir, decontam, build_l_max, counts_file, counts_info)
         totals.add("compile", n_docs, n_docs)
         for source_id, counter in by_source.items():
             n = _count_source(table, source_id)
@@ -1098,12 +1146,22 @@ def _compile(
     out_dir: Path,
     decontam: Mapping[str, Any],
     l_max: int | None = None,
+    counts_file: Path | None = None,
+    counts_info: Mapping[str, int] | None = None,
 ) -> int:
-    """Write the compiled corpus; ``l_max`` (observation size L) goes into the manifest if set."""
+    """Write the compiled corpus; ``l_max`` (observation size L) goes into the manifest if set.
+
+    ``counts_file`` (merged vocabulary counts) is stored as ``vocab_counts.parquet`` and
+    ``counts_info`` (``n_docs``, ``n_forms``) goes into the manifest as ``vocab_counts``.
+    """
     config = plan.config
     extra: dict[str, Any] = {} if l_max is None else {"l_max": int(l_max)}
+    if counts_info is not None:
+        extra["vocab_counts"] = dict(counts_info)
     writer = CorpusWriter(out_dir, config.tokenizer_hyphen)
     with writer:
+        if counts_file is not None:
+            writer.add_file(COUNTS_FILE, counts_file)
         for batch in table.to_batches(max_chunksize=BATCH_ROWS):
             for row in batch.to_pylist():
                 writer.add(row)

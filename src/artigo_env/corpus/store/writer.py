@@ -195,6 +195,7 @@ class CorpusWriter:
         self._pending_bodies: list[str] = []
         self._pending_bytes = 0
         self._views: dict[str, Lemmatizer] = {}
+        self._extra_files: dict[str, Path] = {}
         self._finished = False
 
     # -- documents --------------------------------------------------------------------------
@@ -287,6 +288,13 @@ class CorpusWriter:
         self._views.setdefault(key, lemmatizer)
         return key
 
+    def add_file(self, name: str, source: Path) -> None:
+        """Copy ``source`` into the corpus directory as ``name`` when ``finish`` runs."""
+        self._check_open()
+        if name in self._extra_files or "/" in name or "\\" in name:
+            raise ValueError(f"invalid or repeated extra file name: {name!r}")
+        self._extra_files[name] = Path(source)
+
     # -- output -----------------------------------------------------------------------------
 
     def finish(self, manifest: Mapping[str, Any]) -> None:
@@ -321,6 +329,9 @@ class CorpusWriter:
             lemmatizer = self._views[key]
             self._write_view(tmp / "lemma_views" / key, lemmatizer, forms)
             views[key] = {"name": lemmatizer.name, "content_hash": lemmatizer.content_hash()}
+
+        for name, source in sorted(self._extra_files.items()):
+            shutil.copyfile(source, tmp / name)
 
         full = dict(manifest)
         full.update(

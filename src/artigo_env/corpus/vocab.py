@@ -31,6 +31,7 @@ import regex
 from artigo_env.core.config import ConfigBase, canonical_json, sha256_hex
 from artigo_env.core.errors import ArtigoEnvError, IncompatibleRulesetError
 from artigo_env.core.vocab import (
+    ALL_FREQ_FILE,
     ALL_LENGTHS,
     ARRAY_FILES,
     FORMS_FILE,
@@ -42,8 +43,10 @@ from artigo_env.core.vocab import (
     VOCAB_FORMAT_VERSION,
     Vocabulary,
 )
+from artigo_env.corpus.fetch import sha256_file
 from artigo_env.corpus.store.reader import CorpusStore, LemmaView
 from artigo_env.corpus.store.writer import write_parquet
+from artigo_env.corpus.vocab_counts import COUNTS_FILE, load_counts
 from artigo_env.engine.rulesets.components import NUMBER_RULES
 from artigo_env.engine.rulesets.ruleset import Ruleset
 from artigo_env.engine.types import FLAG_INSIDE_PARENTHESES
@@ -56,6 +59,8 @@ _DIGITS = regex.compile(r"[0-9]+")
 _DIGITS_PATTERN = "^[0-9]+$"
 _DOC_BATCH = 2048
 MAP_FORMAT_VERSION = 1
+COUNTS_MODES = ("train", "all")
+ORIGIN_TRAIN, ORIGIN_ALL, ORIGIN_LEXICON, ORIGIN_NUMERIC = 0, 1, 2, 3
 
 LEMMAS_TABLE_SCHEMA = pa.schema(
     [
@@ -83,7 +88,12 @@ FORMS_TABLE_SCHEMA = pa.schema(
 
 @dataclass(frozen=True)
 class VocabConfig(ConfigBase):
-    """Construction parameters of V (SDD 09 §2.2)."""
+    """Construction parameters of V (SDD 09 §2.2).
+
+    ``counts`` selects where the membership counts come from: ``"train"`` (the training
+    partition only) or ``"all"`` (every ingested text of the build, from its
+    ``vocab_counts.parquet``, in addition to the training partition).
+    """
 
     min_doc_freq: int = 2
     max_size: int = 300_000
@@ -91,8 +101,11 @@ class VocabConfig(ConfigBase):
     numeric_min_doc_freq: int = 5
     numeric_max_digits: int = 6
     max_forms: int = 2_000_000
+    counts: str = "train"
 
     def __post_init__(self) -> None:
+        if self.counts not in COUNTS_MODES:
+            raise ValueError(f"counts must be one of {COUNTS_MODES}, got {self.counts!r}")
         for name in (
             "min_doc_freq",
             "max_size",
@@ -267,11 +280,118 @@ def _write_npy(path: Path, array: npt.NDArray[Any]) -> None:
     np.save(path, np.ascontiguousarray(array), allow_pickle=False)
 
 
-def _sorted_order(keys: list[str], freq: npt.NDArray[np.int64]) -> npt.NDArray[np.int64]:
-    """Indices ordering by frequency descending, then key ascending (code-point order)."""
-    table = pa.table({"key": pa.array(keys, type=pa.string()), "freq": pa.array(freq)})
-    order = pc.sort_indices(table, sort_keys=[("freq", "descending"), ("key", "ascending")])
+def _sorted_order(
+    keys: list[str], freq: npt.NDArray[np.int64], all_freq: npt.NDArray[np.int64] | None = None
+) -> npt.NDArray[np.int64]:
+    """Indices ordering by frequency, then all-texts frequency (both descending), then key.
+
+    Keys compare in code-point order. Without ``all_freq`` the middle criterion is constant.
+    """
+    columns = {"key": pa.array(keys, type=pa.string()), "freq": pa.array(freq)}
+    columns["all_freq"] = pa.array(
+        np.zeros(len(keys), dtype=np.int64) if all_freq is None else all_freq
+    )
+    table = pa.table(columns)
+    order = pc.sort_indices(
+        table, sort_keys=[("freq", "descending"), ("all_freq", "descending"), ("key", "ascending")]
+    )
     return np.asarray(order.to_numpy(), dtype=np.int64)
+
+
+def _config_dict(config: VocabConfig) -> dict[str, Any]:
+    """The config as recorded in a vocabulary: ``counts="train"`` is left out.
+
+    Vocabularies built before the field existed keep their id and manifest bytes.
+    """
+    data = config.to_dict()
+    if config.counts == "train":
+        data.pop("counts")
+    return data
+
+
+def _config_identity(config: VocabConfig) -> str:
+    """Hash of ``_config_dict``, as it enters ``vocab_id``."""
+    return sha256_hex(canonical_json(_config_dict(config)))
+
+
+@dataclass(frozen=True)
+class _AllCounts:
+    """Counts over all ingested texts, aggregated per lemma and per numeric form."""
+
+    lemmas: pa.StringArray
+    lemma_df: npt.NDArray[np.int64]
+    lemma_tf: npt.NDArray[np.int64]
+    lemma_mask: npt.NDArray[np.uint64]
+    numeric: dict[str, tuple[int, int]]  # digits -> (tf, df)
+    forms: pa.StringArray  # every counted form
+    form_tf: npt.NDArray[np.int64]
+
+
+def _all_counts(
+    path: Path,
+    numbers: bool,
+    stopset: Any,
+    lemmatizer: Any,
+    forms: pa.StringArray,
+    lemmas: pa.StringArray,
+    form2lemma: npt.NDArray[np.int64],
+) -> _AllCounts:
+    """Aggregate ``vocab_counts.parquet`` by lemma (the build lemma view where it knows the form).
+
+    The lemma of a counted form is ``lemmatizer.lemma(clean_guess(form))``, as in rule (1).
+    The document frequency of a lemma is the SUM of its forms' document frequencies, an upper
+    bound of the true one (a document with two forms of the lemma counts twice).
+    """
+    table = load_counts(path)
+    c_forms: pa.StringArray = table.column("form").combine_chunks()
+    c_df = np.asarray(table.column("df").to_numpy(), dtype=np.int64)
+    c_tf = np.asarray(table.column("tf").to_numpy(), dtype=np.int64)
+    if numbers:
+        numeric = np.asarray(
+            pc.match_substring_regex(c_forms, _DIGITS_PATTERN).to_numpy(zero_copy_only=False),
+            dtype=np.bool_,
+        )
+    else:
+        numeric = np.zeros(len(c_forms), dtype=np.bool_)
+    stop = (
+        np.asarray(
+            pc.is_in(c_forms, value_set=pa.array(sorted(stopset.words), type=pa.string())).to_numpy(
+                zero_copy_only=False
+            ),
+            dtype=np.bool_,
+        )
+        & ~numeric
+    )
+    content = np.flatnonzero(~(numeric | stop))
+    content_forms = c_forms.take(pa.array(content))
+    in_build = _to_index(pc.index_in(content_forms, value_set=forms))
+    lemma_texts: list[str] = lemmas.to_pylist()
+    texts: list[str] = []
+    for form, build_form in zip(content_forms.to_pylist(), in_build.tolist(), strict=True):
+        if build_form >= 0:
+            texts.append(lemma_texts[int(form2lemma[build_form])])
+        else:
+            texts.append(lemmatizer.lemma(clean_guess(form)))
+    encoded = pc.dictionary_encode(pa.array(texts, type=pa.string()))
+    if isinstance(encoded, pa.ChunkedArray):
+        encoded = encoded.combine_chunks()
+    codes = np.asarray(encoded.indices.to_numpy(zero_copy_only=False), dtype=np.int64)
+    dictionary: pa.StringArray = encoded.dictionary
+    n = len(dictionary)
+    lemma_df = np.rint(np.bincount(codes, weights=c_df[content], minlength=n)).astype(np.int64)
+    lemma_tf = np.rint(np.bincount(codes, weights=c_tf[content], minlength=n)).astype(np.int64)
+    n_chars = np.asarray(
+        pc.utf8_length(content_forms).to_numpy(zero_copy_only=False), dtype=np.int64
+    )
+    mask = np.zeros(n, dtype=np.uint64)
+    np.bitwise_or.at(mask, codes, _length_bits(n_chars))
+    numeric_ids = np.flatnonzero(numeric)
+    digit_texts: list[str] = c_forms.take(pa.array(numeric_ids)).to_pylist()
+    digits = {
+        text: (int(c_tf[i]), int(c_df[i]))
+        for text, i in zip(digit_texts, numeric_ids.tolist(), strict=True)
+    }
+    return _AllCounts(dictionary, lemma_df, lemma_tf, mask, digits, c_forms, c_tf)
 
 
 # -- construction ------------------------------------------------------------------------------
@@ -296,6 +416,18 @@ def build_vocab(
     order; cut at ``max_size`` keeping every ``n:0`` … ``n:<numeric_max>``. F (training forms ∪
     lexicon forms) uses the same order and is cut at ``max_forms``.
 
+    With ``config.counts == "all"`` the build's ``vocab_counts.parquet`` (counts over every
+    ingested text, not only the playable ones) widens rules (1) and (3): a content lemma also
+    qualifies when the SUM of its forms' document frequencies over all texts is >= ``min_doc_freq``
+    (an upper bound of the lemma's true document frequency, since a document holding two forms of
+    the lemma counts twice), and a digit token when its all-texts document frequency reaches
+    ``numeric_min_doc_freq``. ``freq`` and ``doc_freq`` keep their meaning (training partition
+    counts, 0 for lemmas absent from it); the all-texts token frequency is written apart as
+    ``all_freq.npy``. The order becomes training frequency, then all-texts frequency (both
+    descending), then key, so lexicon-only lemmas are ranked by their all-texts frequency instead
+    of alphabetically; F adds the counted forms after the training forms, by all-texts frequency.
+    A build without the counts file is refused.
+
     If the directory already exists (same inputs, same id) it is returned unchanged.
     """
     ruleset.check_build(store.tokenizer_hyphen)
@@ -310,9 +442,20 @@ def build_vocab(
     identity = {
         "build_id": store.build_id,
         "ruleset_hash": ruleset_hash,
-        "config_hash": config.content_hash(),
+        "config_hash": _config_identity(config),
         "lexicon_hash": lexicon_hash,
     }
+    counts_path = store.path / COUNTS_FILE
+    counts_hash: str | None = None
+    if config.counts == "all":
+        if not counts_path.is_file():
+            raise ArtigoEnvError(
+                f"counts='all' needs {COUNTS_FILE} in the corpus build {store.build_id!r}; "
+                "rebuild the corpus with 'vocab_counts: true' in its config, or use counts='train'"
+            )
+        counts_hash = sha256_file(counts_path)
+        identity["counts"] = "all"
+        identity["counts_hash"] = counts_hash
     vocab_id = sha256_hex(canonical_json(identity))[:16]
     out_root = Path(out_root)
     out_dir = out_root / vocab_id
@@ -335,6 +478,11 @@ def build_vocab(
     form2cand[numeric_ids] = n_lemmas + np.arange(len(numeric_ids), dtype=np.int64)
     n_cand = n_lemmas + len(numeric_ids)
     tokens_per_form, cand_doc_freq = _count(store, docs, form2cand, n_cand)
+    all_counts: _AllCounts | None = None
+    if config.counts == "all":
+        all_counts = _all_counts(
+            counts_path, numbers, stopset, lemmatizer, forms, lemmas, form2lemma
+        )
 
     seen = tokens_per_form > 0
     train_content = np.flatnonzero(content & seen)
@@ -356,9 +504,10 @@ def build_vocab(
     key_doc_freq: list[int] = []
     key_mask: list[int] = []
     key_numeric: list[bool] = []
+    key_origin: list[int] = []
     index: dict[str, int] = {}
 
-    def add(key: str, freq: int, doc_freq: int, mask: int, is_numeric: bool) -> int:
+    def add(key: str, freq: int, doc_freq: int, mask: int, is_numeric: bool, origin: int) -> int:
         i = index.get(key)
         if i is None:
             i = index[key] = len(keys)
@@ -367,6 +516,7 @@ def build_vocab(
             key_doc_freq.append(doc_freq)
             key_mask.append(mask)
             key_numeric.append(is_numeric)
+            key_origin.append(origin)
         return i
 
     train_lemma_ids = np.flatnonzero(lemma_freq_i > 0)
@@ -383,7 +533,28 @@ def build_vocab(
                 int(lemma_doc_freq[lemma_id]),
                 int(lemma_mask[lemma_id]),
                 False,
+                ORIGIN_TRAIN,
             )
+    n_from_train = len(keys)
+
+    # Rule (1) over all ingested texts: lemma df is the sum of its forms' df (an upper bound).
+    if all_counts is not None:
+        qualifying = np.flatnonzero(all_counts.lemma_df >= min_doc_freq)
+        for text in all_counts.lemmas.take(pa.array(qualifying)).to_pylist():
+            if not text or text in index:
+                continue
+            train_id = train_stats.get(text)
+            if train_id is None:
+                add(text, 0, 0, 0, False, ORIGIN_ALL)
+            else:
+                add(
+                    text,
+                    int(lemma_freq_i[train_id]),
+                    int(lemma_doc_freq[train_id]),
+                    int(lemma_mask[train_id]),
+                    False,
+                    ORIGIN_ALL,
+                )
     n_from_corpus = len(keys)
 
     # Rule (2): the open lexicon. Forms already in the build reuse the build's lemma view.
@@ -408,7 +579,7 @@ def build_vocab(
         if i is None:
             train_id = train_stats.get(lemma)
             if train_id is None:
-                add(lemma, 0, 0, bit, False)
+                add(lemma, 0, 0, bit, False, ORIGIN_LEXICON)
             else:
                 add(
                     lemma,
@@ -416,6 +587,7 @@ def build_vocab(
                     int(lemma_doc_freq[train_id]),
                     int(lemma_mask[train_id]) | bit,
                     False,
+                    ORIGIN_LEXICON,
                 )
         else:
             key_mask[i] |= bit
@@ -436,11 +608,17 @@ def build_vocab(
             digits = str(value)
             freq, doc_freq = digit_stats.get(digits, (0, 0))
             key = NUMERIC_PREFIX + digits
-            add(key, freq, doc_freq, int(ALL_LENGTHS), True)
+            add(key, freq, doc_freq, int(ALL_LENGTHS), True, ORIGIN_NUMERIC)
             forced.add(key)
-        for digits, (freq, doc_freq) in digit_stats.items():
-            if doc_freq >= config.numeric_min_doc_freq and len(digits) <= config.numeric_max_digits:
-                add(NUMERIC_PREFIX + digits, freq, doc_freq, int(ALL_LENGTHS), True)
+        all_digits = all_counts.numeric if all_counts is not None else {}
+        for digits in sorted(set(digit_stats) | set(all_digits)):
+            freq, doc_freq = digit_stats.get(digits, (0, 0))
+            all_doc_freq = all_digits.get(digits, (0, 0))[1]
+            if (
+                max(doc_freq, all_doc_freq) >= config.numeric_min_doc_freq
+                and len(digits) <= config.numeric_max_digits
+            ):
+                add(NUMERIC_PREFIX + digits, freq, doc_freq, int(ALL_LENGTHS), True, ORIGIN_NUMERIC)
     if len(forced) > config.max_size:
         raise ValueError(
             f"max_size={config.max_size} is smaller than the {len(forced)} numeric lexemes "
@@ -448,9 +626,28 @@ def build_vocab(
         )
     n_candidates = len(keys)
 
-    # -- order and cut --------------------------------------------------------------------
+    # -- all-texts frequency and length masks of the candidates -----------------------------
     freq_arr = np.asarray(key_freq, dtype=np.int64)
-    order = _sorted_order(keys, freq_arr)
+    numeric_arr = np.asarray(key_numeric, dtype=np.bool_)
+    mask_arr = np.asarray(key_mask, dtype=np.uint64)
+    all_freq_arr = np.zeros(len(keys), dtype=np.int64)
+    if all_counts is not None:
+        lexical = np.flatnonzero(~numeric_arr)
+        found = _to_index(
+            pc.index_in(
+                pa.array([keys[i] for i in lexical.tolist()], type=pa.string()),
+                value_set=all_counts.lemmas,
+            )
+        )
+        hit = found >= 0
+        all_freq_arr[lexical[hit]] = all_counts.lemma_tf[found[hit]]
+        mask_arr[lexical[hit]] |= all_counts.lemma_mask[found[hit]]
+        for i in np.flatnonzero(numeric_arr).tolist():
+            all_freq_arr[i] = all_counts.numeric.get(keys[i][len(NUMERIC_PREFIX) :], (0, 0))[0]
+        all_freq_arr = np.maximum(all_freq_arr, freq_arr)
+
+    # -- order and cut --------------------------------------------------------------------
+    order = _sorted_order(keys, freq_arr, all_freq_arr if all_counts is not None else None)
     is_forced = np.fromiter((key in forced for key in keys), dtype=np.bool_, count=len(keys))
     free_slots = config.max_size - len(forced)
     ordered_forced = is_forced[order]
@@ -460,21 +657,61 @@ def build_vocab(
     v_keys = [keys[i] for i in selected.tolist()]
     v_freq = freq_arr[selected]
     v_doc_freq = np.asarray(key_doc_freq, dtype=np.int64)[selected]
-    v_numeric = np.asarray(key_numeric, dtype=np.bool_)[selected]
-    v_mask = np.asarray(key_mask, dtype=np.uint64)[selected]
+    v_numeric = numeric_arr[selected]
+    v_mask = mask_arr[selected]
+    v_all_freq = all_freq_arr[selected]
+    v_origin = np.asarray(key_origin, dtype=np.int64)[selected]
+    origins = {
+        name: int((v_origin == code).sum())
+        for name, code in (
+            ("train", ORIGIN_TRAIN),
+            ("all_only", ORIGIN_ALL),
+            ("lexicon_only", ORIGIN_LEXICON),
+            ("numeric", ORIGIN_NUMERIC),
+        )
+    }
     size = len(v_keys)
 
     # -- form vocabulary F ----------------------------------------------------------------
     train_forms_ids = np.flatnonzero(seen)
     train_forms = forms.take(pa.array(train_forms_ids))
-    extra = pc.invert(pc.is_in(lexicon_array, value_set=train_forms))
-    lexicon_only = pc.filter(lexicon_array, extra)
-    f_forms = pa.concat_arrays([train_forms.cast(pa.string()), lexicon_only.cast(pa.string())])
-    f_freq = np.concatenate(
-        [tokens_per_form[train_forms_ids], np.zeros(len(lexicon_only), dtype=np.int64)]
+    train_forms = train_forms.cast(pa.string())
+    if all_counts is not None:
+        c_forms, c_tf = all_counts.forms, all_counts.form_tf
+    else:
+        c_forms, c_tf = pa.array([], type=pa.string()), np.zeros(0, dtype=np.int64)
+    in_counts = _to_index(pc.index_in(train_forms, value_set=c_forms))
+    train_all = np.zeros(len(train_forms), dtype=np.int64)
+    if len(c_tf):
+        hit = in_counts >= 0
+        train_all[hit] = c_tf[in_counts[hit]]
+    counts_new = np.asarray(
+        pc.invert(pc.is_in(c_forms, value_set=train_forms)).to_numpy(zero_copy_only=False),
+        dtype=np.bool_,
     )
-    f_table = pa.table({"form": f_forms, "freq": pa.array(f_freq)})
-    f_order = pc.sort_indices(f_table, sort_keys=[("freq", "descending"), ("form", "ascending")])
+    counts_only = c_forms.filter(pa.array(counts_new))
+    lexicon_new = pc.invert(
+        pc.or_(
+            pc.is_in(lexicon_array, value_set=train_forms),
+            pc.is_in(lexicon_array, value_set=c_forms),
+        )
+    )
+    lexicon_only = pc.filter(lexicon_array, lexicon_new)
+    f_forms = pa.concat_arrays(
+        [train_forms, counts_only.cast(pa.string()), lexicon_only.cast(pa.string())]
+    )
+    f_freq = np.concatenate(
+        [
+            tokens_per_form[train_forms_ids],
+            np.zeros(len(counts_only) + len(lexicon_only), dtype=np.int64),
+        ]
+    )
+    f_all = np.concatenate([train_all, c_tf[counts_new], np.zeros(len(lexicon_only), np.int64)])
+    f_table = pa.table({"form": f_forms, "freq": pa.array(f_freq), "all_freq": pa.array(f_all)})
+    f_order = pc.sort_indices(
+        f_table,
+        sort_keys=[("freq", "descending"), ("all_freq", "descending"), ("form", "ascending")],
+    )
     f_table = f_table.take(f_order).slice(0, config.max_forms)
     n_forms = f_table.num_rows
 
@@ -525,6 +762,8 @@ def build_vocab(
         _write_npy(tmp / ARRAY_FILES["doc_freq"], v_doc_freq.astype("<i8"))
         _write_npy(tmp / ARRAY_FILES["is_numeric"], v_numeric.astype(np.bool_))
         _write_npy(tmp / ARRAY_FILES["length_mask"], v_mask.astype("<u8"))
+        if all_counts is not None:
+            _write_npy(tmp / ALL_FREQ_FILE, v_all_freq.astype("<i8"))
         manifest = {
             "format_version": VOCAB_FORMAT_VERSION,
             "vocab_id": vocab_id,
@@ -536,8 +775,8 @@ def build_vocab(
             "lemmatizer": ruleset.lemmatizer,
             "lemma_view": view.key,
             "numbers_enabled": numbers,
-            "config": config.to_dict(),
-            "config_hash": config.content_hash(),
+            "config": _config_dict(config),
+            "config_hash": _config_identity(config),
             "lexicon_hash": lexicon_hash,
             "n_lexicon_forms": len(lexicon),
             "partition": partition,
@@ -552,6 +791,13 @@ def build_vocab(
             "n_candidates_lexicon_only": n_from_lexicon,
             "n_form_candidates": len(f_forms),
         }
+        if all_counts is not None:  # fields absent from a counts="train" manifest (byte-stable)
+            manifest.update(
+                counts="all",
+                counts_hash=counts_hash,
+                n_candidates_train=n_from_train,
+                origins=origins,
+            )
         (tmp / MANIFEST_FILE).write_bytes((canonical_json(manifest) + "\n").encode("utf-8"))
         os.replace(tmp, out_dir)
     except BaseException:

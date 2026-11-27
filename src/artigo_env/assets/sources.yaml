@@ -19,15 +19,180 @@ sources:
     url: "https://huggingface.co/datasets/eduagarcia/cc_news_pt"
     revision: "98c2d2ab1c43c232f51da9f56ea7f03e08636286"  # refs/convert/parquet
     files:
+      - path: "cc_news_pt/train/0000.parquet"
+        sha256: "5736b75e27b5b5981f093be7d9d6eb1d7ba9576bbf16063573b2475f4c7dfd85"
+        size: 286408855
+      - path: "cc_news_pt/train/0001.parquet"
+        sha256: "07aa44b2da49c11dbdf981ea41a2c24432c21612e9dbddffcf632c703158a453"
+        size: 288158624
+      - path: "cc_news_pt/train/0002.parquet"
+        sha256: "f7760c6e79d050f253bbf31b0164976786f5f3f17ccd5542e0595bb2cde7711f"
+        size: 286029347
       - path: "cc_news_pt/train/0003.parquet"
         sha256: "196692e04c55f0f13d4b1eaa38e75187525106ce9da4af7e6387adde16fc1e75"
         size: 287587858
+      - path: "cc_news_pt/train/0004.parquet"
+        sha256: "82be729f0922996e6a82362dc16f1e66ed88592a023e3b86c8c297c9cf50756f"
+        size: 287052130
+      - path: "cc_news_pt/train/0005.parquet"
+        sha256: "9ec6b17603e0405b50950cde5c4d5f21383a98e6caa178430af0a8cf7d3374ce"
+        size: 292973056
+      - path: "cc_news_pt/train/0006.parquet"
+        sha256: "b446eb03d06909a24627e32a7b68d245552e6d54c1a6dc4d95fc697e2220e79c"
+        size: 299085957
+      - path: "cc_news_pt/train/0007.parquet"
+        sha256: "b554f7c534b4ea28bfb1bb044b7df931c6b627db9bfa4840d8dba0b76d8338b1"
+        size: 294924214
+      - path: "cc_news_pt/train/0008.parquet"
+        sha256: "28c0edd79b8d970c85ca6c6a8b829332bf485c147b32109a4ea6c640f601f44b"
+        size: 291756124
+      - path: "cc_news_pt/train/0009.parquet"
+        sha256: "b2954a9ada0084499dd757e3822f4be545cbed12449a5b268b28151923e9ee17"
+        size: 294919851
+      - path: "cc_news_pt/train/0010.parquet"
+        sha256: "809d360d2ac1797e8825ae35c817296253352a4f19d057e1ebe35d5618a956cc"
+        size: 289709506
+      - path: "cc_news_pt/train/0011.parquet"
+        sha256: "6851518faf18c76d0bcc8d259920363aae359c6583c32d35586d24b480b4ef60"
+        size: 291176499
+      - path: "cc_news_pt/train/0012.parquet"
+        sha256: "228c326456184073865a8c42dc80e77204853d393e1e48f1c7a30e5c93ef36ef"
+        size: 293997896
+      - path: "cc_news_pt/train/0013.parquet"
+        sha256: "591ce45d7ed8689c71b01f1cd71d23e19d58a8e938be0385926ea3e11808a2d4"
+        size: 297316729
+      - path: "cc_news_pt/train/0014.parquet"
+        sha256: "e953add9230d5376b221bdfea3df88fb357ad5ef8c5a51c54ac8ed06e2eec699"
+        size: 296027657
+      - path: "cc_news_pt/train/0015.parquet"
+        sha256: "ee61deaee35be2fe7ab5a82db6a2539882e5d097299d1c983ae7f581fec05948"
+        size: 288250322
+      - path: "cc_news_pt/train/0016.parquet"
+        sha256: "f84f5fa07f8fd23d6286bb934ba5653d197c162ff0f58a0d7902359851498df9"
+        size: 289294324
+      - path: "cc_news_pt/train/0017.parquet"
+        sha256: "ed4042e24ead400abc350458fb0ac42cf4be085884493d585336be9b7cd4572d"
+        size: 288022840
+      - path: "cc_news_pt/train/0018.parquet"
+        sha256: "e5a78e0bbae85da207ef459f2e62da8825d0e978387b5202416b76837ce3cc20"
+        size: 287746914
+      - path: "cc_news_pt/train/0019.parquet"
+        sha256: "122ebee7f82f8dfa209004eaa2c52ec99412bf124319f5cdc994ad06dc8e1185"
+        size: 288879795
+      - path: "cc_news_pt/train/0020.parquet"
+        sha256: "96dce36690d3ac7b4fa22f31cd49ca277b4a29954e5afc6c6ee5acd878f46fde"
+        size: 289710817
+      - path: "cc_news_pt/train/0021.parquet"
+        sha256: "823724e92cd18cf42496c7b5f57294ce735c37a8fd757fd32ea90bf91ba1a9fa"
+        size: 288800691
       - path: "cc_news_pt/train/0022.parquet"
         sha256: "01180f6ad4e626f5140b9658899dd53f24ed8ecb74e2644616cf507cbb756e52"
         size: 289465694
+      - path: "cc_news_pt/train/0023.parquet"
+        sha256: "a314a7ad0199fc78f9d3cf8fa8bd43f2ad17b0c07a846e115000c907a4a43c4e"
+        size: 290093866
+      - path: "cc_news_pt/train/0024.parquet"
+        sha256: "626f41681687be5015bb05c9b2bb4bb4a28331a31c0aaae96e2da202c73ac5a4"
+        size: 290621424
+      - path: "cc_news_pt/train/0025.parquet"
+        sha256: "03defe7f44e06d69f4b06ba94192ae59872b8794c3f87516d44d2d20214ef877"
+        size: 289450977
+      - path: "cc_news_pt/train/0026.parquet"
+        sha256: "479b98186063ce2b904a3e12a6e45fff4511b3ca673240e4b7f75f8a1dd70b81"
+        size: 288674506
+      - path: "cc_news_pt/train/0027.parquet"
+        sha256: "19ce83130a6ead706f674cae02276fd8f32f995c7c93598fef1b44457b35234d"
+        size: 288172724
+      - path: "cc_news_pt/train/0028.parquet"
+        sha256: "cb8fe050e6bad29ecde7e8e2107dce534828f7d3c59be3fe640fa5bec71480f1"
+        size: 287524682
+      - path: "cc_news_pt/train/0029.parquet"
+        sha256: "8575dc850466588ad995480935283e294596fb7ee02fe9e3dccaba6da471ec79"
+        size: 281638719
+      - path: "cc_news_pt/train/0030.parquet"
+        sha256: "2301cb5bd26b07855e18e781a3ad1891789296ed1cd17f53b4e205056a6a9c7f"
+        size: 283366007
+      - path: "cc_news_pt/train/0031.parquet"
+        sha256: "f9cdbbaec7eab8783428adada7386dc12bf7df968228945389f8fb4f88ab8cb1"
+        size: 283351382
+      - path: "cc_news_pt/train/0032.parquet"
+        sha256: "0d65836f26d9f8f7baee7fd50da78d36e57251be52d5d0031684024ca8146c4f"
+        size: 283155818
+      - path: "cc_news_pt/train/0033.parquet"
+        sha256: "2a8090900908220600521ac0630ea4afa1ef42a40aba0c32d4ab140ac3686d88"
+        size: 284660967
+      - path: "cc_news_pt/train/0034.parquet"
+        sha256: "e46dc4960fc4ec49106d616559e44efb86572420e82301d8483dc677547a43f3"
+        size: 285913591
+      - path: "cc_news_pt/train/0035.parquet"
+        sha256: "181d437081f515f33ae38625bef97b524d2ea2250e1e884f192c1ac287e17569"
+        size: 286045787
+      - path: "cc_news_pt/train/0036.parquet"
+        sha256: "3b3a51db59049fd456a1e075d9132a1832c448586526620c4585c533c8e7a97e"
+        size: 287327244
+      - path: "cc_news_pt/train/0037.parquet"
+        sha256: "ac240982d5c77d7190d438c07d75761d114df5c3ed142a412c05700e9c6d11ad"
+        size: 286292801
+      - path: "cc_news_pt/train/0038.parquet"
+        sha256: "32c178b5e84b317fbbe0757876f150cbff635b0567f1fd2c0f4f938762999ead"
+        size: 286189467
+      - path: "cc_news_pt/train/0039.parquet"
+        sha256: "df108b31db7c0351b720414a4674fe704b706ab9afaf5cd3dd2d0c8ef2b7295a"
+        size: 286221300
+      - path: "cc_news_pt/train/0040.parquet"
+        sha256: "4bd2b2336d2a75ddd87a28fb4e49f7b6b1a149863b65b78029bbdec71d34f8dc"
+        size: 285362734
+      - path: "cc_news_pt/train/0041.parquet"
+        sha256: "f175a3fa1e3cb9cc1b6090afef1d48edb3968e9bf172f7c1997c92dfa9d0b34d"
+        size: 284224293
+      - path: "cc_news_pt/train/0042.parquet"
+        sha256: "7e56ef0c48a86588c2386adafe4ed4fb358aaaee649416fc633d340132a3593f"
+        size: 284026419
+      - path: "cc_news_pt/train/0043.parquet"
+        sha256: "84119adc436cd902ec5a129015d2a5ba6580c0e9c946e59f6c72277e343ea869"
+        size: 284661018
+      - path: "cc_news_pt/train/0044.parquet"
+        sha256: "9802ca859cb669c0b07e16dddfc37536cd9b9fcc0b2e1477f48d8642fe664613"
+        size: 285896651
       - path: "cc_news_pt/train/0045.parquet"
         sha256: "554ee3c0e8694e2fa7053f825598b4e0a75999fc5d4a252244b5078715001114"
         size: 284913880
+      - path: "cc_news_pt/train/0046.parquet"
+        sha256: "aaba9eb063f3ee4c488a714c17050576d6dc0b12d4b816d15e94712d05439639"
+        size: 285198197
+      - path: "cc_news_pt/train/0047.parquet"
+        sha256: "e0aca230816ca6e974a8fafe4245b33a02e424dbf713e09f103fdd081b596a0f"
+        size: 285154501
+      - path: "cc_news_pt/train/0048.parquet"
+        sha256: "7af90c6c6b4c1713e1cf7ff89db640e589c3a6fac8d2bf77a8ebc3365b94c8c4"
+        size: 284115618
+      - path: "cc_news_pt/train/0049.parquet"
+        sha256: "5d7468b1c006c80b529b6faabc9931019bd7ff17fbcbfd01398a5bbf5f995695"
+        size: 283350383
+      - path: "cc_news_pt/train/0050.parquet"
+        sha256: "73ca7334e52262b1665b29a74ae2fcf9454271f8a59ccce14b2e3cc1a4a398d2"
+        size: 287733279
+      - path: "cc_news_pt/train/0051.parquet"
+        sha256: "85bf25d3c6f4fd9d02dc458393e3e49db34ae8fbaf424bf7fd039141cb4f8afe"
+        size: 284544390
+      - path: "cc_news_pt/train/0052.parquet"
+        sha256: "1d0a74e33a040d15d784f2791b47a5b6b6e20edf02cb17000b49615655ad319c"
+        size: 287040064
+      - path: "cc_news_pt/train/0053.parquet"
+        sha256: "7b04e6c118f546819e4cd747475e36c6840ba61d9f9d657384aa760c97f5b71b"
+        size: 285281359
+      - path: "cc_news_pt/train/0054.parquet"
+        sha256: "c19b445bbd7f675a28646fe58fcba56eabff5c8da3500ff551d76cfb67a28e89"
+        size: 287021809
+      - path: "cc_news_pt/train/0055.parquet"
+        sha256: "e7f3b51977ee229c3adb25fd667a7a31f7c60def04760f9a78d9635bc6eac4f8"
+        size: 284939644
+      - path: "cc_news_pt/train/0056.parquet"
+        sha256: "73d4bdec9f4ac128737ebdd9835b69e34e01b2d5c47f3b33841b531ce16e33e2"
+        size: 302376938
+      - path: "cc_news_pt/train/0057.parquet"
+        sha256: "a8e2790f7a83e6cbaeef540fa9cce14f7cae2fef48d7dc81efd113e699cdb4cf"
+        size: 92352716
     license_id: unknown
     license_note: "no licence on third-party text; internal research use; only code is redistributed"
     access: open

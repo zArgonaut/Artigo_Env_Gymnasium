@@ -40,6 +40,7 @@ ARRAY_FILES = {
     "is_numeric": "is_numeric.npy",
     "length_mask": "length_mask.npy",
 }
+ALL_FREQ_FILE = "all_freq.npy"  # optional: written only by counts="all" builds
 MAPS_DIR = "maps"
 
 
@@ -71,6 +72,8 @@ class Vocabulary:
             name: np.load(self.path / filename, mmap_mode="r")
             for name, filename in ARRAY_FILES.items()
         }
+        if (self.path / ALL_FREQ_FILE).is_file():
+            self._arrays["all_freq"] = np.load(self.path / ALL_FREQ_FILE, mmap_mode="r")
         for name, array in self._arrays.items():
             if array.shape != (self.size,):
                 raise ArtigoEnvError(f"inconsistent vocabulary array {name!r} in {self.path}")
@@ -120,6 +123,16 @@ class Vocabulary:
     def doc_freq(self) -> npt.NDArray[np.int64]:
         """Number of training documents (title or body) containing each action's key."""
         return self._array("doc_freq")
+
+    @property
+    def all_freq(self) -> npt.NDArray[np.int64] | None:
+        """Token frequency of each key over all ingested texts, ``None`` for counts="train".
+
+        It is at least ``freq``; ``freq`` and ``doc_freq`` always refer to the training
+        partition alone.
+        """
+        self._check_open()
+        return self._arrays.get("all_freq")
 
     @property
     def is_numeric(self) -> npt.NDArray[np.bool_]:

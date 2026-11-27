@@ -126,6 +126,11 @@ one to six content words, all of them present in the body), removes anything tha
 evaluation set (titles, shared 13-grams, near duplicates), deduplicates and compiles the result
 into memory-mapped arrays. Builds are reproducible byte for byte.
 
+By default the vocabulary comes from the training partition, which holds only the playable
+documents. A corpus config with `vocab_counts: true` (as `ccnews-v1`) also stores word counts over
+every ingested text, and `vocab build --counts all` uses them so that rare words and proper names
+enter the vocabulary (`freq` stays training-only; `all_freq.npy` holds the all-texts frequency).
+
 The evaluation set comes from Portuguese Wikipedia; training text never does.
 
 ## Tests

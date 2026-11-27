@@ -15,6 +15,12 @@ from artigo_env.core.vocab import Vocabulary
 from artigo_env.corpus.store import CorpusStore, CorpusWriter
 from artigo_env.corpus.types import DOC_SCHEMA, Row
 from artigo_env.corpus.vocab import VocabConfig, build_vocab, map_store, title_coverage
+from artigo_env.corpus.vocab_counts import (
+    COUNTS_FILE,
+    FormCounter,
+    merge_shard_counts,
+    write_shard_counts,
+)
 from artigo_env.engine.rulesets import Ruleset
 from artigo_env.text.lemmatizers import get_lemmatizer
 
@@ -375,3 +381,143 @@ def test_title_coverage(train_store, tmp_path):
             assert report.uncovered == (1, 5)
             empty = title_coverage(vocab, w, ignored, "nothing")
             assert (empty.n_articles, empty.fraction) == (0, 0.0)
+
+
+# -- counts over all ingested texts (counts="all") ------------------------------------------------
+
+# Ingested texts that are not playable, so outside the training partition. arduino and
+# fibonacci occur in two of them; yosemite and zzz have a single occurrence only in the counts.
+EXTRA_TEXTS: list[tuple[str | None, str]] = [
+    ("Arduino", "arduino fibonacci yosemite"),
+    (None, "arduino fibonacci zzz zzz zzz"),
+    (None, "gato casa"),
+]
+ALL_CONFIG = replace(CONFIG, counts="all")
+
+
+def build_counts_corpus(out: Path, extra=EXTRA_TEXTS, build_id: str = "train-build") -> Path:
+    """The synthetic training build plus a ``vocab_counts.parquet`` over every ingested text."""
+    counter = FormCounter()
+    for title, body, _split in TRAIN_DOCS + EVAL_DOCS:
+        counter.add(title, body)
+    for title, body in extra:
+        counter.add(title, body)
+    shard = out.parent / f"{out.name}-shard"
+    write_shard_counts(counter, shard)
+    merged = out.parent / f"{out.name}-{COUNTS_FILE}"
+    merge_shard_counts([shard], merged)
+    writer = CorpusWriter(out)
+    for i, (title, body, split) in enumerate(TRAIN_DOCS + EVAL_DOCS):
+        writer.add(make_row(i, title, body, split))
+    writer.add_lemma_view(get_lemmatizer("identity"))
+    writer.add_file(COUNTS_FILE, merged)
+    writer.finish({"build_id": build_id})
+    return out
+
+
+@pytest.fixture
+def counts_store(tmp_path):
+    store = CorpusStore.open(build_counts_corpus(tmp_path / "counts"))
+    yield store
+    store.close()
+
+
+@pytest.mark.req("REQ-ENV-005")
+def test_all_counts_add_words_from_non_playable_texts(counts_store, tmp_path):
+    with build(counts_store, tmp_path, config=CONFIG, name="train") as train:
+        assert train.action_id("arduino") == -1
+        assert train.all_freq is None
+    with build(counts_store, tmp_path, config=ALL_CONFIG, name="all") as vocab:
+        for key in ("arduino", "fibonacci"):
+            assert vocab.action_id(key) >= 0
+        for key in ("yosemite", "zzz", "zebra", "gelo"):  # all-texts df below 2
+            assert vocab.action_id(key) == -1
+        assert vocab.manifest["counts"] == "all"
+        assert vocab.manifest["origins"]["all_only"] == 2
+        assert vocab.size == len(EXPECTED_KEYS) + 2
+        assert vocab.all_freq is not None and vocab.all_freq.shape == (vocab.size,)
+        assert (vocab.all_freq >= vocab.freq).all()
+        # forms of V's lemmas keep their length bits, and F gets the counted forms
+        arduino = vocab.action_id("arduino")
+        assert int(vocab.length_mask[arduino]) == 1 << 6
+        assert {"arduino", "fibonacci", "zzz"} <= set(vocab.forms())
+        assert "yosemite" not in vocab.forms()  # a single occurrence is not counted
+        assert "arduino" not in train_forms(tmp_path / "train")
+
+
+def train_forms(path: Path) -> set[str]:
+    (directory,) = path.iterdir()
+    with Vocabulary.open(directory) as vocab:
+        return set(vocab.forms())
+
+
+@pytest.mark.req("REQ-ENV-004")
+def test_freq_and_doc_freq_stay_train_only(counts_store, tmp_path):
+    with (
+        build(counts_store, tmp_path, config=CONFIG, name="train") as train,
+        build(counts_store, tmp_path, config=ALL_CONFIG, name="all") as vocab,
+    ):
+        gato = vocab.action_id("gato")
+        assert vocab.freq[gato] == train.freq[train.action_id("gato")] == 5
+        assert vocab.doc_freq[gato] == 3
+        assert (
+            vocab.all_freq[gato] == 9
+        )  # 5 + zebra document + "Gato preto" (title, body) + extra text
+        arduino = vocab.action_id("arduino")
+        assert (vocab.freq[arduino], vocab.doc_freq[arduino], vocab.all_freq[arduino]) == (0, 0, 3)
+        assert vocab.all_freq[vocab.action_id("n:1990")] == 5
+
+
+@pytest.mark.req("REQ-ENV-004")
+def test_lexicon_only_lemmas_are_ordered_by_all_texts_frequency(counts_store, tmp_path):
+    lexicon = ["aaa", "zzz", "mmm"]  # zzz occurs 3 times in the counts, the others never
+    with build(counts_store, tmp_path, config=CONFIG, lexicon=lexicon, name="train") as train:
+        keys = train.keys()
+        assert keys.index("aaa") < keys.index("mmm") < keys.index("zzz")  # alphabetical
+    with build(counts_store, tmp_path, config=ALL_CONFIG, lexicon=lexicon, name="all") as vocab:
+        keys = vocab.keys()
+        assert keys.index("zzz") < keys.index("aaa") < keys.index("mmm")
+        assert vocab.all_freq[vocab.action_id("zzz")] == 3
+        assert vocab.freq[vocab.action_id("zzz")] == 0
+        assert vocab.manifest["origins"]["lexicon_only"] == 3
+    with build(
+        counts_store, tmp_path, config=replace(ALL_CONFIG, max_size=14), lexicon=lexicon, name="cut"
+    ) as vocab:
+        assert vocab.size == 14
+        assert vocab.action_id("n:10") >= 0  # numerals never cut
+        assert vocab.keys()[:2] == [
+            "gato",
+            "casa",
+        ]  # equal training tf: all-texts tf breaks the tie
+
+
+@pytest.mark.req("REQ-ENV-004")
+def test_counts_mode_enters_the_vocab_id_and_bytes_are_deterministic(counts_store, tmp_path):
+    train = build_vocab(counts_store, identity_ruleset(), CONFIG, tmp_path / "t")
+    a = build_vocab(counts_store, identity_ruleset(), ALL_CONFIG, tmp_path / "a")
+    b = build_vocab(counts_store, identity_ruleset(), ALL_CONFIG, tmp_path / "b")
+    assert train.name != a.name == b.name
+    assert dir_digest(a) == dir_digest(b)
+    assert "all_freq.npy" in dir_digest(a) and "all_freq.npy" not in dir_digest(train)
+    # another counts file under the same build id gives another vocabulary
+    other = build_counts_corpus(tmp_path / "other", extra=[(None, "arduino arduino")])
+    with CorpusStore.open(other) as store:
+        changed = build_vocab(store, identity_ruleset(), ALL_CONFIG, tmp_path / "c")
+    assert changed.name != a.name
+
+
+@pytest.mark.req("REQ-ENV-004")
+def test_train_ids_do_not_depend_on_the_counts_field(train_store, tmp_path):
+    # counts="train" is left out of the identity, so vocabularies built before the field exist
+    # keep their id; the field itself is validated
+    path = build_vocab(train_store, identity_ruleset(), CONFIG, tmp_path / "v")
+    assert "counts" not in Vocabulary.open(path).manifest["identity"]
+    with pytest.raises(ValueError, match="counts"):
+        VocabConfig(counts="some")
+
+
+@pytest.mark.req("REQ-ENV-004")
+def test_all_counts_without_the_counts_file_is_refused(train_store, tmp_path):
+    with pytest.raises(ArtigoEnvError, match="vocab_counts"):
+        build_vocab(train_store, identity_ruleset(), ALL_CONFIG, tmp_path / "v")
+    assert not (tmp_path / "v").exists()
