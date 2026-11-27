@@ -6,7 +6,7 @@ import random
 
 import pytest
 
-from artigo_env.corpus.dedup import DedupItem, dedup_batch, deduplicate, normalize_url
+from artigo_env.corpus.dedup import DedupItem, dedup_batch, dedup_table, deduplicate, normalize_url
 from artigo_env.corpus.types import DOC_SCHEMA, to_batch
 
 pytestmark = pytest.mark.fast
@@ -86,3 +86,34 @@ def test_dedup_batch_counts_every_reason() -> None:
     assert result.batch.num_rows == 2
     assert result.removed == {"dup_url": 0, "dup_body": 1, "near_duplicate": 0}
     assert reasons == [None, "dup_body", None]
+
+
+@pytest.mark.req("REQ-COR-011")
+def test_dedup_table_reads_every_chunk_of_a_multi_chunk_table() -> None:
+    import pyarrow as pa
+
+    def rows(start: int, bodies: list[str]) -> list[dict[str, object]]:
+        out = []
+        for i, body in enumerate(bodies, start):
+            row = dict.fromkeys(DOC_SCHEMA.names)
+            row.update(
+                source_id="s",
+                doc_id=f"d{i:02d}",
+                body=body,
+                title="t",
+                license_id="x",
+                provenance="{}",
+            )
+            out.append(row)
+        return out
+
+    first = rows(0, [text(1), text(2), text(3)])
+    second = rows(3, [text(4), text(1), text(5), text(2)])  # duplicates of rows in chunk one
+    table = pa.Table.from_batches([to_batch(first), to_batch(second)])
+    assert table.column("body").num_chunks == 2
+    kept, removed, reasons = dedup_table(table, {"s": 1})
+    single, single_reasons = dedup_batch(to_batch(first + second), {"s": 1})
+    assert len(reasons) == table.num_rows == 7
+    assert reasons == single_reasons == [None, None, None, None, "dup_body", None, "dup_body"]
+    assert removed == single.removed == {"dup_url": 0, "dup_body": 2, "near_duplicate": 0}
+    assert kept.column("doc_id").to_pylist() == ["d00", "d01", "d02", "d03", "d05"]

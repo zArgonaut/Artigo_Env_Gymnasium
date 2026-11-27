@@ -56,7 +56,7 @@ from artigo_env.corpus.decontam.coverage import (
 )
 from artigo_env.corpus.decontam.grams import gram_tokens
 from artigo_env.corpus.decontam.windex import WIndex, directory_hash
-from artigo_env.corpus.dedup import dedup_batch
+from artigo_env.corpus.dedup import dedup_table
 from artigo_env.corpus.fetch import sha256_file
 from artigo_env.corpus.manifest import (
     SourceManifestEntry,
@@ -784,16 +784,6 @@ def _empty_batch() -> pa.RecordBatch:
     return pa.RecordBatch.from_pylist([], schema=DOC_SCHEMA)
 
 
-def _one_batch(table: pa.Table) -> pa.RecordBatch:
-    """The whole table as a single record batch."""
-    if table.num_rows == 0:
-        return _empty_batch()
-    batches = table.combine_chunks().to_batches()
-    if len(batches) == 1:
-        return batches[0]
-    return pa.Table.from_batches(batches, schema=DOC_SCHEMA).combine_chunks().to_batches()[0]
-
-
 def _run_stage_on_table(
     stage: PipelineStage, table: pa.Table, ctx: BuildContext
 ) -> tuple[pa.Table, dict[str, int]]:
@@ -1102,13 +1092,12 @@ def _dedup(
         counts = _read_counts(directory / "counts.json")
     else:
         say(f"S7: dedup over {table.num_rows:,} documents")
-        batch = _one_batch(table)
-        result, reasons = dedup_batch(batch, priorities, plan.config.tokenizer_hyphen)
+        kept, removed_total, reasons = dedup_table(table, priorities, plan.config.tokenizer_hyphen)
         counts = {
             "total": {
                 "in": table.num_rows,
-                "out": result.batch.num_rows,
-                "removed": dict(result.removed),
+                "out": kept.num_rows,
+                "removed": removed_total,
             },
             "by_source": {},
         }
@@ -1129,7 +1118,7 @@ def _dedup(
             }
         _replace_dir(directory)
         tmp = directory / "docs.parquet.tmp"
-        write_parquet(pa.Table.from_batches([result.batch], schema=DOC_SCHEMA), tmp)
+        write_parquet(kept.cast(DOC_SCHEMA), tmp)
         tmp.replace(directory / "docs.parquet")
         _write_json(directory / "counts.json", counts)
         (directory / DONE).write_bytes(b"")

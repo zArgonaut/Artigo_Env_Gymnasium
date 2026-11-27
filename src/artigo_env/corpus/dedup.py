@@ -157,6 +157,37 @@ def deduplicate(
     return reasons
 
 
+def dedup_table(
+    table: pa.Table, priorities: Mapping[str, int], hyphen: str = "split"
+) -> tuple[pa.Table, dict[str, int], list[str | None]]:
+    """S7 over a whole ``DOC_SCHEMA`` table of any size (kept rows, removed counts, reasons).
+
+    The table is read batch by batch, so text columns larger than one Arrow chunk (2 GiB of
+    ``string`` data) are handled; the kept rows keep their order.
+    """
+    items: list[DedupItem] = []
+    for batch in table.to_batches():
+        check_batch(batch, STAGE)
+        rows = zip(
+            batch.column("source_id").to_pylist(),
+            batch.column("doc_id").to_pylist(),
+            batch.column("url").to_pylist(),
+            batch.column("date").to_pylist(),
+            batch.column("body").to_pylist(),
+            strict=True,
+        )
+        items.extend(DedupItem(s, d, u, t, b or "") for s, d, u, t, b in rows)
+    if len(items) != table.num_rows:
+        raise AssertionError(f"read {len(items)} rows from a table of {table.num_rows}")
+    reasons = deduplicate(items, priorities, hyphen)
+    removed = dict.fromkeys(REASONS[STAGE], 0)
+    for reason in reasons:
+        if reason is not None:
+            removed[reason] += 1
+    kept = table.filter(pa.array([reason is None for reason in reasons], type=pa.bool_()))
+    return kept, removed, reasons
+
+
 def dedup_batch(
     batch: pa.RecordBatch, priorities: Mapping[str, int], hyphen: str = "split"
 ) -> tuple[StageResult, list[str | None]]:
