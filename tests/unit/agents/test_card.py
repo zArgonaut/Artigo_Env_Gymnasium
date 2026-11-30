@@ -40,8 +40,8 @@ def test_card_validation():
 
 def test_registry_builds_cards(artifacts):
     vocab, knowledge = artifacts([5, 3, 1])
-    assert set(AGENTS.names()) == {"a0", "a1", "a2"}
-    for name in AGENTS.names():
+    assert {"a0", "a1", "a2", "a2c"} <= set(AGENTS.names())
+    for name in ("a0", "a1", "a2"):  # a2c and the learners need the ngram_c1 tables
         agent = make_agent(name, vocab=vocab, knowledge=knowledge, ruleset="canonical", seed=3)
         card = agent.card
         assert card.name == name and card.seed == 3 and card.ruleset == "canonical"

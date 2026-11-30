@@ -1,0 +1,16 @@
+# Tiny smoke configuration on the packaged demo corpus (tests).
+name: demo-a5
+agent: a5s
+hyperparams: {}
+corpus: demo
+ruleset: canonical
+scenario: demo
+reward_preset: R2
+gamma: 1.0
+k: 64
+seed: 0
+total_episodes: 6
+checkpoint_every_episodes: 2
+checkpoint_minutes: 30
+log_every: 2
+tensorboard: false

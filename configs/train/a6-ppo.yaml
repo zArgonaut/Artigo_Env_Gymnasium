@@ -1,0 +1,23 @@
+# A6: MaskablePPO with the per-candidate actor-critic (SDD 12 section 3).
+# Run: uv run --env-file .env python -m runner.train_ppo --config configs/train/a6-ppo.yaml
+name: a6-ppo
+corpus: c14d3b0bcf11e31b
+vocab: 6fb363af01d44ba0
+knowledge: 39468bf58c57713a
+ruleset: canonical
+scenario: train-default      # train-default | train-curriculum (eval-* scenarios are refused)
+reward_preset: R2
+gamma: 1.0                   # must equal the composer gamma when the preset has a potential term
+k: 64
+seed: 0
+n_envs: 8
+total_timesteps: 1000000
+n_steps: 256
+batch_size: 512
+n_epochs: 4
+learning_rate: 0.0003
+ent_coef: 0.01
+clip_range: 0.2
+device: auto                 # cuda when available, else cpu
+checkpoint_every_steps: 50000
+vec_normalize: false         # REQ-RWD-006: reward normalization stays off

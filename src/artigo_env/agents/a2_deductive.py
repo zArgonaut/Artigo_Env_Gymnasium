@@ -11,11 +11,13 @@ For every allowed action ``w``::
 whose lemma code is ``-2`` and whose length is ``> 0``), else 0. Numeric actions take part in
 the first term only (``T = 0``; hyperparameter ``numeric_title=True`` lets them use ``T`` like
 lemmas, which avoids getting stuck on a hidden number in a title once it is out of reach of the
-first term). ``z`` standardizes over the allowed actions compatible in at least one term
-(``(x - mean) / std``, 0 when ``std`` is 0); when no allowed action is compatible with a title
-gap, the score is ``z(E)`` alone; when no allowed action is compatible at all,
-lengths are ignored for that decision. Ties go to the smallest id. ``context_c1`` arrives with the
-knowledge store of phase F5.
+first term). With ``mu`` or ``nu`` positive (agent ``a2c``), the score adds
+``mu * z(S_body)(w) + nu * z(S_title)(w)``, the ``context_c1`` sums of P(gap = w) over the hidden
+body and title gaps given their visible neighbours (``services.context``; needs the ``ngram_c1``
+tables of the knowledge store). ``z`` standardizes over the allowed actions compatible in at
+least one term (``(x - mean) / std``, 0 when ``std`` is 0); when no allowed action is
+compatible with a title gap, the score is ``z(E)`` alone; when no allowed action is compatible
+at all, lengths are ignored for that decision. Ties go to the smallest id.
 
 Everything is vectorized over V (a few milliseconds per decision for ``|V| = 300,000``).
 """
@@ -34,6 +36,7 @@ from artigo_env.agents.card import AgentCard
 from artigo_env.core.vocab import Vocabulary
 from artigo_env.engine.rulesets.components import LENGTH_RULES
 from artigo_env.engine.rulesets.ruleset import Ruleset
+from artigo_env.services.context import ContextTracker, shared_tables
 from artigo_env.services.knowledge import KnowledgeStore
 
 
@@ -118,6 +121,41 @@ class A2Deductive(ReferenceAgent):
         lengths = LENGTH_RULES.get(ruleset.lengths_visible)
         self.show_title_lengths = bool(lengths.visible(True))
         self.show_body_lengths = bool(lengths.visible(False))
+        self.mu = float(card.hyperparams.get("mu", 0.0))
+        self.nu = float(card.hyperparams.get("nu", 0.0))
+        self.tracker: ContextTracker | None = None
+        if self.mu > 0 or self.nu > 0:
+            self.tracker = ContextTracker(shared_tables(knowledge.path, vocab), 1, 1)
+        self._sq = np.empty(size, dtype=np.float64)
+
+    def reset(self, obs: Obs, info: Mapping[str, Any]) -> None:
+        super().reset(obs, info)
+        if self.tracker is not None:
+            body, title = len(obs["body_lemma"]), len(obs["title_lemma"])
+            if len(self.tracker.body.gap) != body or len(self.tracker.title.gap) != title:
+                self.tracker = ContextTracker(self.tracker.tables, body, title)
+            self.tracker.reset(obs)
+
+    def _context_terms(self, obs: Obs, f_subset: Any, n: int) -> float:
+        """Add the ``context_c1`` terms to ``self._raw``; returns their offset."""
+        assert self.tracker is not None
+        self.tracker.update(obs)  # idempotent: diffs the gaps against the observation
+        offset = 0.0
+        for weight, scores in (
+            (self.mu, self.tracker.body_scores),
+            (self.nu, self.tracker.title_scores),
+        ):
+            if weight <= 0:
+                continue
+            np.multiply(scores, scores, out=self._sq)
+            mean, inv = _scale(scores, self._sq, f_subset, n)
+            if inv == 0.0:
+                continue
+            np.multiply(scores, f_subset, out=self._term)
+            self._term *= weight * inv
+            self._raw += self._term
+            offset += weight * mean * inv
+        return offset
 
     def _compat(self, shown: bool, lemma: Any, length: Any, out: Any) -> Any:
         """Compatibility with the hidden gaps of one section; ``None`` means all compatible."""
@@ -171,6 +209,8 @@ class A2Deductive(ReferenceAgent):
             term *= factor
             raw += term
             offset += mean_t * factor
+        if self.tracker is not None:
+            offset += self._context_terms(obs, f_subset, n)
         np.subtract(f_subset, 1.0, out=term)  # 0 on the subset, -1 off it
         term *= _OFF
         raw += term

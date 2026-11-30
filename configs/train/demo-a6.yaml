@@ -1,0 +1,22 @@
+# Offline smoke configuration over the packaged demo corpus.
+name: demo-a6
+corpus: demo
+vocab: null
+knowledge: null              # null: the packaged knowledge store of the vocabulary
+ruleset: canonical
+scenario: demo
+reward_preset: R0
+gamma: 1.0
+k: 64
+seed: 0
+n_envs: 4
+total_timesteps: 4096
+n_steps: 128
+batch_size: 256
+n_epochs: 2
+learning_rate: 0.0003
+ent_coef: 0.01
+clip_range: 0.2
+device: cpu
+checkpoint_every_steps: 1024
+vec_normalize: false
