@@ -30,6 +30,7 @@ from artigo_env.core.vocab import Vocabulary
 from artigo_env.engine.rulesets.ruleset import Ruleset
 from artigo_env.services.knowledge import KnowledgeStore
 from artigo_env.wrappers.candidates import (
+    FEATURES,
     N_FEATURES,
     N_GLOBALS,
     CandidateBuilder,
@@ -274,3 +275,17 @@ class CandidateAgent:
         agent = cls(card, knowledge, vocab, ruleset)
         agent.load_state(path)
         return agent
+
+
+class A2Candidates(CandidateAgent):
+    """A2c restricted to the K candidates (experiment E3, the loss of the candidate interface).
+
+    Plays the valid candidate with the highest ``a2c_score`` feature (z(E) + z(T) + z(S_body) +
+    z(S_title) over the candidates); it does not learn. Ties go to the first slot.
+    """
+
+    def act(self, obs: Obs, info: Mapping[str, Any], action_mask: Mask | None) -> int:
+        mask = np.ones(self.builder.size, dtype=np.bool_) if action_mask is None else action_mask
+        cands = self.builder.build(obs, mask, self.build_rng)
+        score = cands.feats[:, FEATURES.index("a2c_score")].astype(np.float64)
+        return int(cands.actions[masked_argmax(score, cands.mask)])

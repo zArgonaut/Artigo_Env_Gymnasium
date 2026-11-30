@@ -14,4 +14,4 @@ seed: 0
 total_episodes: 3000
 checkpoint_every_episodes: 100
 checkpoint_minutes: 30
-log_every: 50
+log_every: 20

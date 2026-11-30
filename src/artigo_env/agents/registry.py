@@ -11,7 +11,7 @@ from artigo_env.agents.a1_greedy import A1GreedyFreq
 from artigo_env.agents.a2_deductive import A2Deductive
 from artigo_env.agents.bandit import A3Bandit
 from artigo_env.agents.base import Agent
-from artigo_env.agents.candidate import CandidateAgent
+from artigo_env.agents.candidate import A2Candidates, CandidateAgent
 from artigo_env.agents.card import AgentCard
 from artigo_env.agents.linear import A5TD, A4MonteCarlo
 from artigo_env.core.registry import Registry
@@ -123,6 +123,7 @@ CANDIDATE_ALGORITHMS = {
     "a4": "a4-mc-linear",
     "a5s": "a5-sarsa-linear",
     "a5q": "a5-qlearning-linear",
+    "a2k": "a2-deductive-context-c1-candidates",
 }
 _EPS = {"lr": 0.002, "clip": 10.0, "eps_start": 0.3, "eps_end": 0.02, "eps_decay_steps": 300_000}
 CANDIDATE_DEFAULTS: dict[str, dict[str, Any]] = {
@@ -131,6 +132,7 @@ CANDIDATE_DEFAULTS: dict[str, dict[str, Any]] = {
     "a4": {**_EPS, "reward_scale": 0.01, "gamma": 1.0},
     "a5s": {**_EPS, "algo": "sarsa", "reward_scale": 0.01, "gamma": 1.0},
     "a5q": {**_EPS, "algo": "qlearning", "reward_scale": 0.01, "gamma": 1.0},
+    "a2k": {},
 }
 CANDIDATE_CLASSES: dict[str, type[CandidateAgent]] = {
     "a3": A3Bandit,
@@ -138,6 +140,7 @@ CANDIDATE_CLASSES: dict[str, type[CandidateAgent]] = {
     "a4": A4MonteCarlo,
     "a5s": A5TD,
     "a5q": A5TD,
+    "a2k": A2Candidates,
 }
 CANDIDATE_SERVICES = ("lemma_stats", "title_stats", "context_c1")
 

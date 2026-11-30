@@ -38,7 +38,7 @@ HIDDEN = -2
 NO_CTX = -1
 CONTEXT_DIR = "ngram_c1"
 SUMMARY_SIZE = 16
-_CACHE_LIMIT = 400_000
+_CACHE_LIMIT = 50_000  # entries (a few KB each): bounds memory per process
 _EMPTY_I = np.zeros(0, dtype=np.int64)
 _EMPTY_P = np.zeros(0, dtype=np.float64)
 
