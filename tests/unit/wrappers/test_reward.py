@@ -183,3 +183,15 @@ def test_action_masks_are_forwarded():
     env.step(5)
     assert not env.action_masks()[5]
     assert env.gamma == 1.0
+
+
+@pytest.mark.req("REQ-RWD-005")
+def test_title_progress_rewards_the_winning_step_and_sums_to_one():
+    env = _make(terms=[("title_progress", 1.0)])
+    seed, actions = _winnable(env)
+    rows = _episode(env, actions, seed)
+    values = [info["reward_components"]["title_progress"] for _, info, _, _ in rows]
+    assert rows[-1][2]  # terminated
+    assert values[-1] > 0  # unlike a potential term, completing the title is rewarded
+    assert sum(values) == pytest.approx(1.0)
+    assert min(values) >= 0.0

@@ -128,3 +128,23 @@ def test_gamma_mismatch_refused(data_root):
 def test_vec_normalize_refused(data_root):
     with pytest.raises(train.ConfigError, match="VecNormalize"):
         run(config(vec_normalize=True))
+
+
+@pytest.mark.req("REQ-ORC-008")
+def test_custom_reward_terms_are_recorded(data_root):
+    cfg = config(total_episodes=2, reward_terms=[["title_progress", 10.0], ["hit_bonus", 0.5]])
+    cfg.pop("reward_preset", None)
+    record = run(cfg)
+    env_json = json.loads((data_root / "runs" / record["id"] / "env.json").read_text())
+    assert env_json["reward_preset"] == "custom"
+    assert env_json["reward_terms"] == [["title_progress", 10.0], ["hit_bonus", 0.5]]
+
+
+@pytest.mark.req("REQ-ORC-008")
+def test_reward_terms_are_validated(data_root):
+    with pytest.raises(train.ConfigError, match="not both"):
+        run(config(reward_terms=[["title_progress", 1.0]], reward_preset="R0"))
+    bad = config(reward_terms=[["no_such_term", 1.0]])
+    bad.pop("reward_preset", None)
+    with pytest.raises(train.ConfigError, match="reward_terms"):
+        run(bad)

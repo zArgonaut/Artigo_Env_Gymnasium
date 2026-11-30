@@ -10,7 +10,7 @@ reward_preset: R2
 gamma: 0.99                  # 1.0 diverged: value loss ~1e12 with truncation bootstrap (DEC-124)
 k: 64
 seed: 0
-n_envs: 6
+n_envs: 4                    # 4 instead of 6: memory shared with the A3 title runs
 total_timesteps: 1000000
 n_steps: 256
 batch_size: 512

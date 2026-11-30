@@ -42,6 +42,7 @@ DEFAULTS: dict[str, Any] = {
     "ruleset": "canonical",
     "scenario": "train-default",
     "reward_preset": "R0",
+    "reward_terms": None,  # [[term, weight], ...] instead of a preset; recorded as "custom"
     "gamma": 1.0,
     "k": 64,
     "quotas": None,
@@ -69,7 +70,7 @@ def load_config(path: Path | str) -> dict[str, Any]:
 
 def resolve_config(raw: dict[str, Any]) -> dict[str, Any]:
     """Fill defaults and validate (before anything is opened)."""
-    from artigo_env.wrappers.reward import REWARD_PRESETS
+    from artigo_env.wrappers.reward import REWARD_PRESETS, TERM_FACTORIES
 
     unknown = set(raw) - set(DEFAULTS) - set(REQUIRED)
     if unknown:
@@ -89,13 +90,28 @@ def resolve_config(raw: dict[str, Any]) -> dict[str, Any]:
             f"scenario must be a training scenario {TRAIN_SCENARIOS}, got {scenario!r} "
             "(evaluation splits are never trained on, REQ-ORC-004)"
         )
-    if cfg["reward_preset"] not in REWARD_PRESETS:
+    if cfg["reward_terms"] is not None:
+        if "reward_preset" in raw:
+            raise ConfigError("give reward_preset or reward_terms, not both")
+        try:
+            terms = [[str(name), float(weight)] for name, weight in cfg["reward_terms"]]
+        except (TypeError, ValueError) as error:
+            raise ConfigError("reward_terms must be a list of [term, weight] pairs") from error
+        unknown_terms = sorted({name for name, _ in terms} - set(TERM_FACTORIES))
+        if not terms or unknown_terms:
+            raise ConfigError(f"unknown or empty reward_terms {unknown_terms or terms}")
+        cfg["reward_terms"] = terms
+        cfg["reward_preset"] = "custom"
+        specs = [(name, weight) for name, weight in terms]
+    elif cfg["reward_preset"] not in REWARD_PRESETS:
         raise ConfigError(f"unknown reward preset {cfg['reward_preset']!r}")
+    else:
+        specs = REWARD_PRESETS[cfg["reward_preset"]]
     if cfg["vec_normalize"]:
         raise ConfigError("VecNormalize is not allowed with the reward composer (REQ-RWD-006)")
     gamma = float(cfg["gamma"])
     cfg["gamma"] = gamma
-    has_potential = any(name.startswith("phi_") for name, _ in REWARD_PRESETS[cfg["reward_preset"]])
+    has_potential = any(name.startswith("phi_") for name, _ in specs)
     if cfg["agent"] in ("a4", "a5s", "a5q"):
         agent_gamma = float(cfg["hyperparams"].setdefault("gamma", gamma))
         if has_potential and agent_gamma != gamma:
@@ -166,7 +182,11 @@ def build_stack(cfg: dict[str, Any]) -> tuple[Any, Any, CandidateAgent, dict[str
         scenario=cfg["scenario"],
     )
     knowledge = open_knowledge(cfg["knowledge"], core.vocabulary)
-    composed = RewardComposer(core, preset=cfg["reward_preset"], gamma=cfg["gamma"])
+    if cfg["reward_terms"] is not None:
+        terms = [(str(name), float(weight)) for name, weight in cfg["reward_terms"]]
+        composed = RewardComposer(core, terms=terms, gamma=cfg["gamma"])
+    else:
+        composed = RewardComposer(core, preset=cfg["reward_preset"], gamma=cfg["gamma"])
     env = CandidateWrapper(composed, knowledge, k=int(cfg["k"]), quotas=cfg["quotas"])
     agent = make_agent(
         cfg["agent"],
@@ -193,6 +213,7 @@ def build_stack(cfg: dict[str, Any]) -> tuple[Any, Any, CandidateAgent, dict[str
         "ruleset_hash": core.ruleset.content_hash(),
         "scenario": cfg["scenario"],
         "reward_preset": cfg["reward_preset"],
+        "reward_terms": cfg["reward_terms"],
         "gamma": cfg["gamma"],
         "vec_normalize": False,
         "code_version": code_version(),

@@ -133,6 +133,20 @@ class PhiTitleTokens(PotentialTerm):
         return title_token_fraction(view)
 
 
+class TitleProgress(_Term):
+    """Fraction of the title letters revealed by this very step (DEC-125).
+
+    Immediate, not a potential: the step that completes the title is rewarded too (a potential
+    term pays ``-Phi(s)`` there, since ``Phi(s') = 0`` on ``terminated``, which a myopic learner
+    reads as a penalty for winning). Sums to 1 over a won episode.
+    """
+
+    name = "title_progress"
+
+    def __call__(self, tr: Transition) -> float:
+        return title_letter_fraction(tr.next) - title_letter_fraction(tr.prev)
+
+
 class HitBonus(_Term):
     name = "hit_bonus"
 
@@ -235,6 +249,7 @@ TERM_FACTORIES: dict[str, Callable[..., RewardTerm]] = {
     "phi_title_letters": lambda gamma, t_max: PhiTitleLetters(gamma),
     "phi_title_tokens": lambda gamma, t_max: PhiTitleTokens(gamma),
     "phi_title_entropy": lambda gamma, t_max: _unsupported(),
+    "title_progress": lambda gamma, t_max: TitleProgress(),
     "hit_bonus": lambda gamma, t_max: HitBonus(),
     "miss_penalty": lambda gamma, t_max: MissPenalty(),
     "win_bonus": lambda gamma, t_max: WinBonus(),
