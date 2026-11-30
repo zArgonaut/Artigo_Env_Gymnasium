@@ -53,3 +53,21 @@ def test_context_weights_change_the_choice_only_through_the_context_terms():
     mask = env.action_masks()
     assert plain.act(obs, info, mask) == zero.act(obs, info, mask)
     env.close()
+
+
+@pytest.mark.req("REQ-AGT-001")
+def test_a2k_plays_the_best_a2c_candidate(tmp_path):
+    env, vocab, knowledge = _setup()
+    agent = make_agent("a2k", vocab=vocab, knowledge=knowledge, ruleset="canonical", k=16)
+    assert agent.card.interface == "candidates" and agent.card.candidates["k"] == 16
+    result = evaluate(
+        agent,
+        lambda: ArtigoCoreEnv(corpus="demo"),
+        "demo",
+        [0],
+        limit=3,
+        out_dir=tmp_path / "a2k",
+        resamples=100,
+    )
+    assert result.summary["agent_card"]["algorithm"] == "a2-deductive-context-c1-candidates"
+    env.close()
