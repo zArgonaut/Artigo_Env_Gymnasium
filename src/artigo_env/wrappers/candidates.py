@@ -123,7 +123,10 @@ class CandidateBuilder:
     ) -> None:
         knowledge.check(vocab=vocab)
         self.k = int(k)
-        quotas = dict(DEFAULT_QUOTAS if quotas is None else quotas)
+        if quotas is None:  # default quotas are for K = 64; scale them down for smaller K
+            scale = min(1.0, self.k / sum(DEFAULT_QUOTAS.values()))
+            quotas = {g: int(q * scale) for g, q in DEFAULT_QUOTAS.items()}
+        quotas = dict(quotas)
         unknown = set(quotas) - set(GENERATORS)
         if unknown:
             raise ValueError(f"unknown candidate generators {sorted(unknown)}; known {GENERATORS}")
