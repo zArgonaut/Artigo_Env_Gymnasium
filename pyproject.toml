@@ -108,7 +108,7 @@ ignore_missing_imports = true
 [[tool.mypy.overrides]]
 module = [
     "torch", "torch.*", "stable_baselines3", "stable_baselines3.*", "sb3_contrib",
-    "sb3_contrib.*", "matplotlib", "matplotlib.*", "scipy", "scipy.*",
+    "sb3_contrib.*", "matplotlib", "matplotlib.*", "scipy", "scipy.*", "tensorboard", "tensorboard.*",
 ]
 ignore_missing_imports = true
 

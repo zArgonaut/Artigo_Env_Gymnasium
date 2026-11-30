@@ -1,13 +1,13 @@
-# Linear candidate agent a5s (AMD-006); real reference artifacts (DEC-118).
-name: e2-a5-sarsa-R1
-agent: a5s
-hyperparams: {}
+# Linear candidate agent a4 (AMD-006); real reference artifacts (DEC-118).
+name: a4-mc-init
+agent: a4
+hyperparams: {init: a2c, eps_start: 0.1}
 corpus: c14d3b0bcf11e31b
 vocab: 6fb363af01d44ba0
 knowledge: 39468bf58c57713a
 ruleset: canonical
 scenario: train-default
-reward_preset: R1
+reward_preset: R2
 gamma: 1.0
 k: 64
 seed: 0

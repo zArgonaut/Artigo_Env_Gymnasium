@@ -71,3 +71,25 @@ def test_a2k_plays_the_best_a2c_candidate(tmp_path):
     )
     assert result.summary["agent_card"]["algorithm"] == "a2-deductive-context-c1-candidates"
     env.close()
+
+
+@pytest.mark.req("REQ-AGT-003")
+def test_a2c_initialisation_reproduces_a2k_before_learning():
+    env, vocab, knowledge = _setup()
+    a2k = make_agent("a2k", vocab=vocab, knowledge=knowledge, ruleset="canonical")
+    warm = make_agent("a5s", vocab=vocab, knowledge=knowledge, ruleset="canonical", init="a2c")
+    assert warm.card.hyperparams["init"] == "a2c"
+    obs, info = env.reset(seed=0)
+    for agent in (a2k, warm):
+        agent.reset(obs, info)
+    mask = env.action_masks()
+    for _ in range(5):
+        a, b = a2k.act(obs, info, mask), warm.act(obs, info, mask)
+        assert a == b
+        obs, _, terminated, _, info = env.step(a)
+        mask = env.action_masks()
+        if terminated:
+            break
+    with pytest.raises(ValueError, match="init"):
+        make_agent("a4", vocab=vocab, knowledge=knowledge, ruleset="canonical", init="bc")
+    env.close()

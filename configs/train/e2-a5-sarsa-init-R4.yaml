@@ -1,0 +1,17 @@
+# Linear candidate agent a5s (AMD-006); real reference artifacts (DEC-118).
+name: e2-a5-sarsa-init-R4
+agent: a5s
+hyperparams: {init: a2c, eps_start: 0.1}
+corpus: c14d3b0bcf11e31b
+vocab: 6fb363af01d44ba0
+knowledge: 39468bf58c57713a
+ruleset: canonical
+scenario: train-default
+reward_preset: R4
+gamma: 1.0
+k: 64
+seed: 0
+total_episodes: 2000
+checkpoint_every_episodes: 100
+checkpoint_minutes: 30
+log_every: 20

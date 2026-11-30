@@ -143,6 +143,9 @@ CANDIDATE_CLASSES: dict[str, type[CandidateAgent]] = {
     "a2k": A2Candidates,
 }
 CANDIDATE_SERVICES = ("lemma_stats", "title_stats", "context_c1")
+# Accepted by every candidate learner but recorded only when given (cards of earlier runs keep
+# their hashes): ``init`` ("zero" | "a2c") and ``init_weight``.
+OPTIONAL_HYPERPARAMS = frozenset({"init", "init_weight"})
 
 
 def _register_candidate(name: str) -> None:
@@ -161,7 +164,7 @@ def _register_candidate(name: str) -> None:
         knowledge.check(vocab=vocab, ruleset_hash=rules.content_hash())
         hyper, fields = _split(dict(hyperparams))
         defaults = CANDIDATE_DEFAULTS[name]
-        unknown = set(hyper) - set(defaults)
+        unknown = set(hyper) - set(defaults) - OPTIONAL_HYPERPARAMS
         if unknown:
             raise ValueError(
                 f"unknown hyperparameters for {name}: {sorted(unknown)}; "

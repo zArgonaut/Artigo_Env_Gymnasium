@@ -1,0 +1,17 @@
+# F6 gate (AMD-006): a real run killed after its first checkpoint, then resumed to the end.
+name: f6-resume-check
+agent: a5s
+hyperparams: {init: a2c, eps_start: 0.1}
+corpus: c14d3b0bcf11e31b
+vocab: 6fb363af01d44ba0
+knowledge: 39468bf58c57713a
+ruleset: canonical
+scenario: train-default
+reward_preset: R2
+gamma: 1.0
+k: 64
+seed: 0
+total_episodes: 60
+checkpoint_every_episodes: 20
+checkpoint_minutes: 30
+log_every: 20

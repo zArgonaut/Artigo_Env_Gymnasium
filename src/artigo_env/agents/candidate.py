@@ -146,6 +146,12 @@ class CandidateAgent:
         self.gamma = float(hyper.get("gamma", 1.0))
         self.scaler = FeatureScaler()
         self.w = np.zeros(DIM)
+        # init="a2c": start from the A2c ranking (weight on the a2c_score feature), so the greedy
+        # policy of the untrained agent is a2k; learning refines it (DEC-123).
+        if str(hyper.get("init", "zero")) == "a2c":
+            self.w[FEATURES.index("a2c_score")] = float(hyper.get("init_weight", 1.0))
+        elif str(hyper.get("init", "zero")) != "zero":
+            raise ValueError(f"unknown init {hyper.get('init')!r}; use 'zero' or 'a2c'")
         self.steps = 0
         self.episodes = 0
         self.rng = np.random.default_rng(self.seed)  # training policy randomness
