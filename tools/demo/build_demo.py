@@ -38,6 +38,7 @@ from artigo_env.corpus.store.writer import FORMAT_VERSION
 from artigo_env.corpus.types import DOC_SCHEMA, Row
 from artigo_env.corpus.vocab import VocabConfig, build_vocab, map_store
 from artigo_env.engine.rulesets import PRESETS, Ruleset, get_ruleset
+from artigo_env.services.context_build import build_context
 from artigo_env.services.knowledge_build import build_knowledge
 from artigo_env.text.guess import clean_guess
 from artigo_env.text.lemmatizers import get_lemmatizer
@@ -169,6 +170,7 @@ def build_knowledge_stores(
             with Vocabulary.open(manifest.parent) as vocab:
                 ruleset = Ruleset.from_dict(vocab.manifest["ruleset"])
                 path = build_knowledge(store, ruleset, vocab, knowledge_root)
+                build_context(path, store, ruleset, vocab)  # ngram_c1/ and spectrum.json
                 ids[vocab.vocab_id] = path.name
     return ids
 

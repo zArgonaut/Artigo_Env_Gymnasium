@@ -566,6 +566,13 @@ class ArtigoCoreEnv(gym.Env[Obs, np.int64]):
     def curriculum_stage(self) -> int:
         return self._sampler.stage if self._sampler is not None else self._stage
 
+    @property
+    def vocabulary(self) -> Vocabulary:
+        """The action vocabulary V (read-only; used by wrappers to describe actions)."""
+        if self._vocab is None:
+            raise ArtigoEnvError("the environment is closed")
+        return self._vocab
+
     def episode_record(self) -> EpisodeRecord:
         """Hidden data of the finished episode (SDD 09 §6); raises while it is running."""
         state, article = self._state, self._article

@@ -1,4 +1,8 @@
-"""``artigo-env knowledge build``: the minimal knowledge store of phase F4 (SDD 10 §4.1)."""
+"""``artigo-env knowledge build|context``: the knowledge store (SDD 10 §4.1; AMD-006).
+
+``build`` writes the per-action statistics; ``context`` adds the ``ngram_c1`` tables and the
+spectrum fit to an existing store.
+"""
 
 from __future__ import annotations
 
@@ -11,6 +15,7 @@ from artigo_env.core.paths import data_path
 from artigo_env.core.vocab import Vocabulary
 from artigo_env.corpus.store import CorpusStore
 from artigo_env.engine.rulesets import PRESETS, get_ruleset
+from artigo_env.services.context_build import build_context
 from artigo_env.services.knowledge import REGIMES, SOURCE_CONFIGS, KnowledgeStore
 from artigo_env.services.knowledge_build import build_knowledge
 
@@ -36,6 +41,21 @@ def add_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) 
         help="output root (default: ARTIGO_DATA_ROOT/knowledge)",
     )
     build.set_defaults(handler=run_build)
+    context = knowledge_subparsers.add_parser(
+        "context",
+        help="add the ngram_c1 context tables and the spectrum fit to a knowledge store",
+        description="Count, over the training partition, the central action of V given the "
+        "visible token to its left and to its right; written to <knowledge>/ngram_c1/.",
+    )
+    context.add_argument(
+        "--knowledge", required=True, help="knowledge id under knowledge/ or a path"
+    )
+    context.add_argument("--corpus", required=True, help="the build the store was made from")
+    context.add_argument("--vocab", required=True, help="vocabulary id under vocab/ or a path")
+    context.add_argument("--ruleset", required=True, choices=PRESETS.names(), help="ruleset preset")
+    context.add_argument("--min-count", type=int, default=2)
+    context.add_argument("--top-k", type=int, default=256)
+    context.set_defaults(handler=run_context)
 
 
 def _resolve(value: str, kind: str) -> Path:
@@ -71,6 +91,28 @@ def run_build(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
             f"  {path}\n"
         )
     except (ArtigoEnvError, ValueError, NotImplementedError, OSError) as error:
+        stdout.write(f"error: {error}\n")
+        return 2
+    return 0
+
+
+def run_context(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
+    try:
+        with (
+            CorpusStore.open(_resolve(args.corpus, "corpus")) as store,
+            Vocabulary.open(_resolve(args.vocab, "vocab")) as vocab,
+        ):
+            path = build_context(
+                _resolve(args.knowledge, "knowledge"),
+                store,
+                get_ruleset(args.ruleset),
+                vocab,
+                min_count=args.min_count,
+                top_k=args.top_k,
+                progress=lambda msg: print(f"  {msg}", file=stdout),
+            )
+        stdout.write(f"context tables written to {path}\n")
+    except (ArtigoEnvError, ValueError, OSError) as error:
         stdout.write(f"error: {error}\n")
         return 2
     return 0

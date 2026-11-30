@@ -23,6 +23,10 @@ artigo-env = "artigo_env.cli.main:main"
 synthetic = ["httpx"]
 # Needed only to download and build corpora (artigo-env data fetch/build), not to play.
 data = ["ftfy", "huggingface_hub", "lxml"]
+# Learning agents (A6 MaskablePPO) and training runs (runner/train.py): phase F5-F7.
+rl = ["torch", "stable-baselines3", "sb3-contrib", "tensorboard"]
+# Paired statistics and figures of the evaluation reports (SDD 14 sections 5 and 7).
+analysis = ["scipy", "matplotlib"]
 
 [dependency-groups]
 dev = [
@@ -98,6 +102,14 @@ strict = true
 # The recorder group is optional; CI type-checks without it.
 [[tool.mypy.overrides]]
 module = ["playwright", "playwright.*"]
+ignore_missing_imports = true
+
+# The rl and analysis extras are optional; CI type-checks without them.
+[[tool.mypy.overrides]]
+module = [
+    "torch", "torch.*", "stable_baselines3", "stable_baselines3.*", "sb3_contrib",
+    "sb3_contrib.*", "matplotlib", "matplotlib.*", "scipy", "scipy.*",
+]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
