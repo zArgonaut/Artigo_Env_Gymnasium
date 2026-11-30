@@ -8,7 +8,7 @@ import sys
 from collections.abc import Sequence
 from typing import TextIO
 
-from artigo_env.cli import data, knowledge, play, vocab
+from artigo_env.cli import data, knowledge, play, report, vocab
 from artigo_env.cli import eval as eval_cmd
 from artigo_env.cli import selftest as selftest_cmd
 
@@ -24,6 +24,7 @@ def build_parser() -> argparse.ArgumentParser:
     eval_cmd.add_parser(subparsers)
     selftest_cmd.add_parser(subparsers)
     knowledge.add_parser(subparsers)
+    report.add_parser(subparsers)
     return parser
 
 
