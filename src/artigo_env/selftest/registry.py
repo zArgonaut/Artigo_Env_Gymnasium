@@ -24,7 +24,11 @@ Status = Literal["pass", "fail", "skip"]
 
 # Display order of the groups; groups not listed here come after, in registration order.
 GROUP_ORDER = ("install", "text", "engine", "corpus", "env", "determinism", "leakage", "eval")
-BUILTIN_MODULES = ("artigo_env.selftest.checks", "artigo_env.selftest.checks_env")
+BUILTIN_MODULES = (
+    "artigo_env.selftest.checks",
+    "artigo_env.selftest.checks_env",
+    "artigo_env.selftest.checks_wrappers",
+)
 
 
 class SkipCheck(Exception):  # noqa: N818 - a signal, not an error
