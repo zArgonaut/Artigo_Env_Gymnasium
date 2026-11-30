@@ -1,0 +1,19 @@
+# A3 on the title reward alone (DEC-126): hit_bonus removed, it pulled the bandit toward body-revealing words.
+# base (-1 per counted guess) + 10 * title_progress ; a myopic learner of which
+# candidate reveals the title (the oracle diagnostic wins 47.5% vs 35% for A2c over candidates).
+name: a3-titleonly-ucb
+agent: a3ucb
+hyperparams: {}
+corpus: c14d3b0bcf11e31b
+vocab: 6fb363af01d44ba0
+knowledge: 39468bf58c57713a
+ruleset: canonical
+scenario: train-default
+reward_terms: [[title_progress, 10.0]]
+gamma: 1.0
+k: 64
+seed: 0
+total_episodes: 1500
+checkpoint_every_episodes: 100
+checkpoint_minutes: 30
+log_every: 20
