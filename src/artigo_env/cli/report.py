@@ -25,6 +25,15 @@ def add_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) 
     )
     parser.add_argument("--no-figures", action="store_true", help="skip the matplotlib figures")
     parser.set_defaults(handler=run_report)
+    curves = subparsers.add_parser(
+        "curves",
+        help="plot training curves (mean N and win rate) of training runs",
+        description="Each --run is LABEL=DIR, a training run directory with a tb/ folder.",
+    )
+    curves.add_argument("--run", action="append", required=True, metavar="LABEL=DIR")
+    curves.add_argument("--out", type=Path, required=True, help="output PNG file")
+    curves.add_argument("--window", type=int, default=100, help="moving-average window")
+    curves.set_defaults(handler=run_curves)
 
 
 def run_report(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
@@ -49,6 +58,24 @@ def run_report(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
             comparison = (Path(args.out) / "comparison.md").read_text(encoding="utf-8")
             stdout.write(comparison)
         stdout.write(f"report written to {args.out}\n")
+    except (ArtigoEnvError, ValueError, OSError, ImportError) as error:
+        stdout.write(f"error: {error}\n")
+        return 2
+    return 0
+
+
+def run_curves(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
+    from artigo_env.analysis.curves import plot_curves
+
+    try:
+        runs = []
+        for item in args.run:
+            label, sep, path = item.partition("=")
+            if not sep or not label:
+                raise ValueError(f"--run expects LABEL=DIR, got {item!r}")
+            runs.append((label.strip(), Path(path)))
+        out = plot_curves(runs, args.out, window=args.window)
+        stdout.write(f"curves written to {out}\n")
     except (ArtigoEnvError, ValueError, OSError, ImportError) as error:
         stdout.write(f"error: {error}\n")
         return 2

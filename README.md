@@ -133,6 +133,38 @@ enter the vocabulary (`freq` stays training-only; `all_freq.npy` holds the all-t
 
 The evaluation set comes from Portuguese Wikipedia; training text never does.
 
+## Wrappers, agents and training
+
+The core environment acts on the whole vocabulary. The `artigo_env.wrappers` layer adds:
+
+- `RewardComposer`: the base reward plus configurable terms (potential-based shaping that keeps the
+  optimal policy, and heuristic terms), presets `R0`–`R7`; `info["reward_components"]` every step.
+- `ServiceObservationWrapper`: curves computed from the screen alone (`svc/<name>` keys), such as
+  the observed Zipf spectrum, hidden gap lengths and `context_c1`, the probability of each word
+  given the visible neighbours of every gap (counted on the training corpus).
+- `CandidateWrapper`: `Discrete(K)` over K = 64 candidates per step proposed by six generators
+  (frequency, context, length, title, expected count, exploration), each described by 17 features,
+  with a candidate action mask; `SummaryView` gives a fixed vector instead.
+
+Agents (`artigo_env.agents.make_agent`): `a0` random by frequency, `a1` greedy by frequency, `a2`
+deductive, `a2c` deductive with `context_c1`, `a2k` the same restricted to the candidates; learners
+over the candidates: `a3`/`a3ucb` linear contextual bandits (epsilon-greedy, LinUCB), `a4` Monte
+Carlo control, `a5s`/`a5q` SARSA and Q-learning with linear function approximation, and `a6`
+MaskablePPO with a per-candidate shared encoder (extra `rl`).
+
+```bash
+uv sync --extra rl --extra analysis
+uv run python -m runner.train --config configs/train/a5-sarsa.yaml       # A3-A5 (--resume)
+uv run python -m runner.train_ppo --config configs/train/a6-ppo.yaml     # A6 (--resume)
+uv run artigo-env eval --agent a5s --param weights=<run>/final.npz --corpus <W build> --scenario eval-w-val
+uv run artigo-env report --run a2c=<eval dir> --run a5s=<eval dir> --out report/
+```
+
+Training runs write checkpoints atomically, resume where they stopped and log to TensorBoard
+under `ARTIGO_DATA_ROOT/runs/`. `report` writes agent cards, a paired comparison (Wilcoxon
+signed-rank with Holm correction and bootstrap intervals, by article) and figures, all read from
+the evaluation Parquet files.
+
 ## Tests
 
 ```bash
@@ -148,8 +180,10 @@ words produce identical observations, masks and `info`.
 ## Repository layout
 
 ```
-src/artigo_env/   core, text, engine, corpus, scenarios, envs, cli (+ assets/ with packaged data)
-configs/          corpus build configurations
+src/artigo_env/   core, text, engine, corpus, scenarios, services, envs, wrappers, agents,
+                  evaluation, analysis, cli (+ assets/ with packaged data)
+runner/           training runners (never imported by the package)
+configs/          corpus build and training configurations
 tools/            recorder and calibration, lemmatizer tables, evaluation-set snapshot, demo build
 tests/            unit, contract, determinism, leakage, fidelity, integration
 ```
@@ -160,10 +194,11 @@ envs → wrappers → agents → evaluation → analysis`. The contract is check
 ## Status
 
 Working today: text core and lemmatizers, game engine and rulesets, corpus pipeline and compiled
-store, scenarios, action vocabulary, `ArtigoEnv-v0` with the demonstration corpus, terminal play.
+store, scenarios, action vocabulary, `ArtigoEnv-v0`, terminal play, reference agents, evaluation
+harness and reports, one-command self-test (`artigo-env selftest`), observation services, reward
+and candidate wrappers, learning agents and training runners.
 
-In progress: reference agents and the evaluation harness, a one-command self-test, observation
-services and reward wrappers, experiment orchestration, a free-text environment.
+Not yet: a free-text environment, synthetic articles and a graphical interface.
 
 ## License
 
