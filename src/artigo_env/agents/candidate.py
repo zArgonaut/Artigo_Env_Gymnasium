@@ -153,6 +153,10 @@ class CandidateAgent:
             self.w[FEATURES.index("a2c_score")] = float(hyper.get("init_weight", 1.0))
         elif str(hyper.get("init", "zero")) != "zero":
             raise ValueError(f"unknown init {hyper.get('init')!r}; use 'zero' or 'a2c'")
+        # init_bias: start the bias at the mean (scaled) reward. With a zero bias and rewards that
+        # are almost always negative, SGD charges the shortfall to the features of the chosen
+        # candidates, i.e. to the very score that chose them, and inverts an a2c start (DEC-129).
+        self.w[-1] = float(hyper.get("init_bias", 0.0))
         self.steps = 0
         self.episodes = 0
         self.rng = np.random.default_rng(self.seed)  # training policy randomness

@@ -1,0 +1,21 @@
+# DEC-129: epsilon-greedy bandit started on the zipf score (init a2c puts the weight on slot 10,
+# which is z(a2c) + z(pz_title) + z(cmax_title) with zipf), title reward only, K = 256.
+# Question: can learning improve on the best heuristic?
+# init_weight 0.01: the from-zero LinUCB learned weights of 0.001-0.004; 1.0 was ~300x off scale.
+name: a3-titleonly-eps-init-zipf256-w01
+agent: a3
+hyperparams: {init: a2c, init_weight: 0.01, eps_start: 0.1}
+corpus: c14d3b0bcf11e31b
+vocab: 6fb363af01d44ba0
+knowledge: 39468bf58c57713a
+ruleset: canonical
+scenario: train-default
+reward_terms: [[title_progress, 10.0]]
+gamma: 1.0
+k: 256
+zipf: true
+seed: 0
+total_episodes: 1500
+checkpoint_every_episodes: 100
+checkpoint_minutes: 30
+log_every: 20

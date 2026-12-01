@@ -227,3 +227,19 @@ def test_make_agent_and_evaluate_on_demo(demo, name, tmp_path):
         out_dir=tmp_path / name,
     )
     assert result.summary
+
+
+@pytest.mark.fast
+@pytest.mark.req("REQ-AGT-001")
+def test_init_bias_absorbs_the_mean_reward(demo):
+    # with the bias at the mean reward, a step paid exactly that reward leaves the a2c weight alone
+    agent = build(
+        demo, "a3", init="a2c", init_weight=0.01, init_bias=-0.1, lr=0.01, reward_scale=0.1
+    )
+    x = np.zeros((1, DIM))
+    x[0, -1] = 1.0
+    x[0, 10] = 2.5  # the chosen candidate has a high a2c score
+    w10 = agent.w[10]
+    agent.learn(x, 0, -0.75, None, None, None, False)  # scaled target -0.075 = prediction
+    assert agent.w[-1] == pytest.approx(-0.1)
+    assert agent.w[10] == pytest.approx(w10)

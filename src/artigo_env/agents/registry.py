@@ -144,8 +144,8 @@ CANDIDATE_CLASSES: dict[str, type[CandidateAgent]] = {
 }
 CANDIDATE_SERVICES = ("lemma_stats", "title_stats", "context_c1")
 # Accepted by every candidate learner but recorded only when given (cards of earlier runs keep
-# their hashes): ``init`` ("zero" | "a2c") and ``init_weight``.
-OPTIONAL_HYPERPARAMS = frozenset({"init", "init_weight"})
+# their hashes): ``init`` ("zero" | "a2c"), ``init_weight`` and ``init_bias``.
+OPTIONAL_HYPERPARAMS = frozenset({"init", "init_weight", "init_bias"})
 
 
 def _register_candidate(name: str) -> None:
