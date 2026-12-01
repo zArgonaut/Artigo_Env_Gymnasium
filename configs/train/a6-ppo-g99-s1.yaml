@@ -1,0 +1,24 @@
+# DEC-127: seed replication of the from-scratch PPO with gamma 0.99 (17.5% on W-val).
+# A6 with gamma 0.99 (the gamma 1.0 run diverged in the critic, DEC-124).
+# Run: uv run --env-file .env python -m runner.train_ppo --config configs/train/a6-ppo.yaml
+name: a6-ppo-g99-s1
+corpus: c14d3b0bcf11e31b
+vocab: 6fb363af01d44ba0
+knowledge: 39468bf58c57713a
+ruleset: canonical
+scenario: train-default      # train-default | train-curriculum (eval-* scenarios are refused)
+reward_preset: R2
+gamma: 0.99                  # 1.0 diverged: value loss ~1e12 with truncation bootstrap (DEC-124)
+k: 64
+seed: 1
+n_envs: 4                    # 4 instead of 6: memory shared with the A3 title runs
+total_timesteps: 1000000
+n_steps: 256
+batch_size: 512
+n_epochs: 4
+learning_rate: 0.0003
+ent_coef: 0.01
+clip_range: 0.2
+device: auto                 # cuda when available, else cpu
+checkpoint_every_steps: 50000
+vec_normalize: false         # REQ-RWD-006: reward normalization stays off

@@ -1,0 +1,17 @@
+# DEC-128: A4 Monte Carlo from zero with the learning rate that made A5 learn (DEC-127).
+name: a4-mc-lr5e-4
+agent: a4
+hyperparams: {lr: 0.0005}
+corpus: c14d3b0bcf11e31b
+vocab: 6fb363af01d44ba0
+knowledge: 39468bf58c57713a
+ruleset: canonical
+scenario: train-default
+reward_preset: R2
+gamma: 1.0
+k: 64
+seed: 0
+total_episodes: 3000
+checkpoint_every_episodes: 100
+checkpoint_minutes: 30
+log_every: 20
