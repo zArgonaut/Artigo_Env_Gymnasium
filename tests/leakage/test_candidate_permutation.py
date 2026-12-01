@@ -24,9 +24,9 @@ pytestmark = [pytest.mark.fast, pytest.mark.req("REQ-WRP-004")]
 QUOTAS = {"freq": 2, "context": 2, "length": 1, "title": 2, "value": 2, "explore": 1}
 
 
-def _frames(corpus, vocab, knowledge, preset, steps):
+def _frames(corpus, vocab, knowledge, preset, steps, zipf=False):
     core = ArtigoCoreEnv(corpus=str(corpus), vocab=str(vocab), ruleset=preset)
-    env = CandidateWrapper(core, knowledge, k=12, quotas=QUOTAS)
+    env = CandidateWrapper(core, knowledge, k=12, quotas=QUOTAS, zipf=zipf)
     obs, _ = env.reset(seed=3)
     frames = []
     for _ in range(steps):
@@ -40,8 +40,9 @@ def _frames(corpus, vocab, knowledge, preset, steps):
     return frames
 
 
+@pytest.mark.parametrize("zipf", [False, True])
 @pytest.mark.parametrize("preset", ["canonical", "no-lengths"])
-def test_candidates_do_not_see_hidden_words(tmp_path, preset):
+def test_candidates_do_not_see_hidden_words(tmp_path, preset, zipf):
     ruleset = get_ruleset(preset)
     corpus_a = _corpus(tmp_path, "a", ARTICLE_A)
     with CorpusStore.open(corpus_a) as store:
@@ -51,8 +52,8 @@ def test_candidates_do_not_see_hidden_words(tmp_path, preset):
     knowledge = KnowledgeStore.open(kdir)
     # The first actions only guess words shared by all articles ("o", "preto", "casa"...):
     # candidates are chosen from the observation, so the same choices are made everywhere.
-    base = _frames(corpus_a, vocab, knowledge, preset, steps=3)
+    base = _frames(corpus_a, vocab, knowledge, preset, steps=3, zipf=zipf)
     others = [ARTICLE_B] + ([ARTICLE_C] if ruleset.lengths_visible == "none" else [])
     for i, article in enumerate(others):
         corpus = _corpus(tmp_path, f"other{i}", article)
-        assert _frames(corpus, vocab, knowledge, preset, steps=3) == base
+        assert _frames(corpus, vocab, knowledge, preset, steps=3, zipf=zipf) == base
