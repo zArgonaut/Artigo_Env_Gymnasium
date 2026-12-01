@@ -195,3 +195,17 @@ def test_title_progress_rewards_the_winning_step_and_sums_to_one():
     assert values[-1] > 0  # unlike a potential term, completing the title is rewarded
     assert sum(values) == pytest.approx(1.0)
     assert min(values) >= 0.0
+
+
+@pytest.mark.req("REQ-RWD-005")
+def test_title_hit_pays_one_per_title_revealing_step():
+    env = _make(terms=[("title_hit", 1.0)])
+    seed, actions = _winnable(env)
+    rows = _episode(env, actions, seed)
+    values = [info["reward_components"]["title_hit"] for _, info, _, _ in rows]
+    assert rows[-1][2]
+    assert set(values) <= {0.0, 1.0}
+    assert values[-1] == 1.0
+    assert 1 <= sum(values) <= len(actions)
+    # a step that reveals title words costs 0 instead of -1 with weight 1
+    assert rows[-1][0] == pytest.approx(0.0)

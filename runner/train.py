@@ -395,7 +395,8 @@ def run(
                 recent = np.asarray(state["recent"], dtype=np.float64)
                 log(
                     f"episodes {ep}/{total}  meanN100 {recent[:, 0].mean():.1f}  "
-                    f"win100 {recent[:, 1].mean():.2f}  eps {agent.epsilon:.3f}  "
+                    f"win100 {recent[:, 1].mean():.2f}  ret100 {recent[:, 2].mean():.1f}  "
+                    f"eps {agent.epsilon:.3f}  "
                     f"steps/s {sps:.0f}"
                 )
                 tb.scalar("perf/steps_per_s", sps, ep)

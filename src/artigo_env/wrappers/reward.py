@@ -147,6 +147,20 @@ class TitleProgress(_Term):
         return title_letter_fraction(tr.next) - title_letter_fraction(tr.prev)
 
 
+class TitleHit(_Term):
+    """1 on every step that reveals at least one required title token.
+
+    With weight 1 on top of the base reward, a guess that uncovers title words costs 0 instead
+    of -1; with weight 10 it is worth ten guesses. Not a potential: the bonus adds
+    ``weight * (title steps)`` to the return, so the return no longer equals ``-N``.
+    """
+
+    name = "title_hit"
+
+    def __call__(self, tr: Transition) -> float:
+        return 1.0 if tr.next.title_content_counts()[0] > tr.prev.title_content_counts()[0] else 0.0
+
+
 class HitBonus(_Term):
     name = "hit_bonus"
 
@@ -250,6 +264,7 @@ TERM_FACTORIES: dict[str, Callable[..., RewardTerm]] = {
     "phi_title_tokens": lambda gamma, t_max: PhiTitleTokens(gamma),
     "phi_title_entropy": lambda gamma, t_max: _unsupported(),
     "title_progress": lambda gamma, t_max: TitleProgress(),
+    "title_hit": lambda gamma, t_max: TitleHit(),
     "hit_bonus": lambda gamma, t_max: HitBonus(),
     "miss_penalty": lambda gamma, t_max: MissPenalty(),
     "win_bonus": lambda gamma, t_max: WinBonus(),
