@@ -22,6 +22,14 @@ log title prior; is numeric; the A2c score over the candidates (z(E) + z(T) + z(
 z(S_title)); six generator indicators. Global features (``GLOBALS``): budget used, hidden body
 fraction, hidden title fraction, hits and misses over T_max, steps since the last hit over T_max,
 last outcome was a hit, title gaps with context; then the 16 values of the ``context_c1`` summary.
+
+``zipf=True`` (DEC-129, off by default; same dimensions) replaces two features with estimates
+conditioned on the histogram of hidden gap lengths, renormalized every step over the actions not
+yet guessed: slot 2 becomes ``pz_body``, P(the word is among the hidden body gaps) =
+``1 - exp(-sum_l n_l q(w, l))``, with ``q(w, l)`` the share of the length-``l`` training frequency
+that ``w`` owns; slot 10 becomes ``z(a2c) + z(pz_title) + z(cmax_title)``, with ``pz_title`` the
+same estimate over the hidden title gaps (title document frequency) and ``cmax_title`` the largest
+``context_c1`` probability of the word in a single title gap.
 """
 
 from __future__ import annotations
@@ -120,9 +128,11 @@ class CandidateBuilder:
         quotas: Mapping[str, int] | None = None,
         t_max: int = 400,
         alpha: float = 0.5,
+        zipf: bool = False,
     ) -> None:
         knowledge.check(vocab=vocab)
         self.k = int(k)
+        self.zipf = bool(zipf)
         if quotas is None:  # default quotas are for K = 64; scale them down for smaller K
             scale = min(1.0, self.k / sum(DEFAULT_QUOTAS.values()))
             quotas = {g: int(q * scale) for g, q in DEFAULT_QUOTAS.items()}
@@ -158,10 +168,76 @@ class CandidateBuilder:
         rules = LENGTH_RULES.get(lengths_visible)
         self.show_title = bool(rules.visible(True))
         self.show_body = bool(rules.visible(False))
+        if self.zipf:
+            self._init_zipf(title)
+
+    # -- zipf estimates (DEC-129) ---------------------------------------------------------------
+
+    def _init_zipf(self, title_doc_freq: npt.NDArray[np.float64]) -> None:
+        bits = np.unpackbits(
+            self.length_mask.view(np.uint8).reshape(self.size, 8)[:, ::-1], axis=1
+        )[:, ::-1][:, :64]
+        w_idx, l_idx = np.nonzero(bits)  # sorted by action: a form of w_idx has length l_idx + 1
+        self._z_len = l_idx.astype(np.int64)
+        self._z_ptr = np.searchsorted(w_idx, np.arange(self.size + 1)).astype(np.int64)
+        n_len = np.maximum(np.diff(self._z_ptr).astype(np.float64), 1.0)
+        self._z_share_b = self.freq / n_len
+        self._z_share_t = (title_doc_freq + 0.5) / n_len
+        self._z_w = w_idx.astype(np.int64)
+        self._z_db = np.zeros(64)
+        self._z_dt = np.zeros(64)
+        self._z_prev: npt.NDArray[np.bool_] | None = None
+        self._z_cmax = np.zeros(self.size)
+
+    def _zipf_denominators(self, allowed: npt.NDArray[np.bool_]) -> None:
+        """Length-l frequency mass of the actions not yet guessed (incremental per episode)."""
+        if self._z_prev is None or len(self._z_prev) != len(allowed):
+            ok = allowed[self._z_w]
+            self._z_db = np.bincount(self._z_len, self._z_share_b[self._z_w] * ok, minlength=64)
+            self._z_dt = np.bincount(self._z_len, self._z_share_t[self._z_w] * ok, minlength=64)
+        else:
+            for a in np.flatnonzero(self._z_prev & ~allowed).tolist():
+                seg = self._z_len[self._z_ptr[a] : self._z_ptr[a + 1]]
+                self._z_db[seg] -= self._z_share_b[a]
+                self._z_dt[seg] -= self._z_share_t[a]
+            np.maximum(self._z_db, 0.0, out=self._z_db)
+            np.maximum(self._z_dt, 0.0, out=self._z_dt)
+        self._z_prev = allowed.copy()
+
+    def _presence(
+        self, a: npt.NDArray[np.int64], hist: Any, denom: Any, share: Any
+    ) -> npt.NDArray[np.float64]:
+        counts = np.asarray(hist, dtype=np.float64)
+        rate = np.where(denom > 0, counts / np.maximum(denom, 1e-12), 0.0)
+        lam = np.zeros(len(a))
+        for j, w in enumerate(a.tolist()):
+            lam[j] = share[w] * rate[self._z_len[self._z_ptr[w] : self._z_ptr[w + 1]]].sum()
+        return 1.0 - np.exp(-lam)
+
+    def _title_cmax(self, a: npt.NDArray[np.int64]) -> npt.NDArray[np.float64]:
+        sec = self.tracker.title
+        buf = self._z_cmax
+        touched: list[Any] = []
+        seen: set[tuple[int, int, int]] = set()
+        for i in np.flatnonzero(sec.gap[: sec.n]).tolist():
+            key = (int(sec.left[i]), int(sec.right[i]), int(sec.length[i]))
+            if key in seen:
+                continue
+            seen.add(key)
+            idx, p = sec.tables.distribution(*key)
+            if len(idx):
+                np.maximum.at(buf, idx, p)
+                touched.append(idx)
+        out = buf[a].copy()
+        for idx in touched:
+            buf[idx] = 0.0
+        return out
 
     # -- episode ------------------------------------------------------------------------------
 
     def reset(self, obs: Mapping[str, npt.NDArray[Any]]) -> None:
+        if self.zipf:
+            self._z_prev = None
         body, title = len(obs["body_lemma"]), len(obs["title_lemma"])
         if len(self.tracker.body.gap) != body or len(self.tracker.title.gap) != title:
             self.tracker = ContextTracker(self.tables, body, title)
@@ -209,7 +285,9 @@ class CandidateBuilder:
         self.tracker.update(obs)
         allowed = np.asarray(mask, dtype=np.bool_)
         body_bits, body_hist = _gap_bits(obs["body_lemma"], obs["body_length"])
-        title_bits, _ = _gap_bits(obs["title_lemma"], obs["title_length"])
+        title_bits, title_hist = _gap_bits(obs["title_lemma"], obs["title_length"])
+        if self.zipf:
+            self._zipf_denominators(allowed)
         s_body = self.tracker.body_scores
         s_title = self.tracker.title_scores
         taken = self._taken
@@ -298,6 +376,7 @@ class CandidateBuilder:
                 s_body,
                 s_title,
                 body_hist,
+                title_hist,
             )
         perm = rng.permutation(self.k)
         slots = np.full(self.k, -1, dtype=np.int64)
@@ -326,6 +405,7 @@ class CandidateBuilder:
         s_body: Any,
         s_title: Any,
         body_hist: Any,
+        title_hist: Any = None,
     ) -> npt.NDArray[np.float32]:
         out = np.zeros((len(a), N_FEATURES), dtype=np.float64)
         e = self.expected[a] * fits_body
@@ -341,6 +421,11 @@ class CandidateBuilder:
         out[:, 8] = self.log_title_prior[a] / 20.0
         out[:, 9] = self.numeric[a]
         out[:, 10] = _z(e) + _z(t) + _z(s_body[a]) + _z(s_title[a])
+        if self.zipf:
+            pz_b = self._presence(a, body_hist, self._z_db, self._z_share_b) * fits_body
+            pz_t = self._presence(a, title_hist, self._z_dt, self._z_share_t)
+            out[:, 2] = pz_b
+            out[:, 10] = _z(out[:, 10]) + _z(pz_t) + _z(self._title_cmax(a))
         gens = np.array([source[int(x)] for x in a], dtype=np.int64)
         for g in range(len(GENERATORS)):
             out[:, 11 + g] = (gens >> g) & 1
@@ -397,6 +482,7 @@ class CandidateWrapper(
         *,
         k: int = 64,
         quotas: Mapping[str, int] | None = None,
+        zipf: bool = False,
     ) -> None:
         if not isinstance(knowledge, KnowledgeStore):
             knowledge = KnowledgeStore.open(Path(knowledge))
@@ -405,9 +491,10 @@ class CandidateWrapper(
             knowledge=str(knowledge.path),
             k=int(k),
             quotas=None if quotas is None else dict(quotas),
+            zipf=bool(zipf),
         )
         gym.Wrapper.__init__(self, env)
-        self.builder = builder_for(env, knowledge, k=k, quotas=quotas)
+        self.builder = builder_for(env, knowledge, k=k, quotas=quotas, zipf=bool(zipf))
         self.k = int(k)
         self.action_space = spaces.Discrete(self.k)  # type: ignore[assignment]
         self.observation_space = spaces.Dict(

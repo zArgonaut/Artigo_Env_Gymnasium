@@ -46,6 +46,7 @@ DEFAULTS: dict[str, Any] = {
     "gamma": 1.0,
     "k": 64,
     "quotas": None,
+    "zipf": False,  # DEC-129: length-conditioned presence estimates in two candidate features
     "seed": 0,
     "total_episodes": 1000,
     "checkpoint_every_episodes": 100,
@@ -187,7 +188,9 @@ def build_stack(cfg: dict[str, Any]) -> tuple[Any, Any, CandidateAgent, dict[str
         composed = RewardComposer(core, terms=terms, gamma=cfg["gamma"])
     else:
         composed = RewardComposer(core, preset=cfg["reward_preset"], gamma=cfg["gamma"])
-    env = CandidateWrapper(composed, knowledge, k=int(cfg["k"]), quotas=cfg["quotas"])
+    env = CandidateWrapper(
+        composed, knowledge, k=int(cfg["k"]), quotas=cfg["quotas"], zipf=bool(cfg["zipf"])
+    )
     agent = make_agent(
         cfg["agent"],
         vocab=core.vocabulary,
@@ -196,6 +199,7 @@ def build_stack(cfg: dict[str, Any]) -> tuple[Any, Any, CandidateAgent, dict[str
         seed=int(cfg["seed"]),
         k=int(cfg["k"]),
         quotas=cfg["quotas"],
+        zipf=bool(cfg["zipf"]),
         reward_preset=cfg["reward_preset"],
         scenario=cfg["scenario"],
         **cfg["hyperparams"],

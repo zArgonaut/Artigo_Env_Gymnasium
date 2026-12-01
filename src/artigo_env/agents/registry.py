@@ -158,6 +158,7 @@ def _register_candidate(name: str) -> None:
         weights: str | Path | None = None,
         k: int = 64,
         quotas: dict[str, int] | None = None,
+        zipf: bool = False,
         **hyperparams: Any,
     ) -> Agent:
         rules = get_ruleset(ruleset) if isinstance(ruleset, str) else ruleset
@@ -176,7 +177,11 @@ def _register_candidate(name: str) -> None:
             interface="candidates",
             hyperparams={**defaults, **hyper},
             services=CANDIDATE_SERVICES,
-            candidates={"k": int(k), "quotas": dict(quotas) if quotas else None},
+            candidates={
+                "k": int(k),
+                "quotas": dict(quotas) if quotas else None,
+                **({"zipf": True} if zipf else {}),  # absent when off: older cards keep their hash
+            },
             ruleset=rules.name,
             source_config=knowledge.source_config,
             regime=knowledge.regime,

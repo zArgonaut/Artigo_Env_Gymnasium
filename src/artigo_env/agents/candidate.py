@@ -132,8 +132,9 @@ class CandidateAgent:
         spec = dict(card.candidates or {})
         self.k = int(spec.get("k", 64))
         self.quotas = spec.get("quotas")
+        self.zipf = bool(spec.get("zipf", False))
         self.builder = CandidateBuilder(
-            knowledge, vocab, ruleset.lengths_visible, k=self.k, quotas=self.quotas
+            knowledge, vocab, ruleset.lengths_visible, k=self.k, quotas=self.quotas, zipf=self.zipf
         )
         hyper = dict(card.hyperparams)
         self.hyper = hyper

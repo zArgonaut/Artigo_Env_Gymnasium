@@ -121,3 +121,29 @@ def test_summary_view_forwards_the_mask():
     assert obs["summary"].shape == (N_GLOBALS + 2 * N_FEATURES,)
     assert np.isfinite(obs["summary"]).all()
     assert view.action_masks().shape == (16,)
+
+
+@pytest.mark.req("REQ-WRP-001")
+def test_zipf_option_keeps_shapes_and_changes_only_two_features():
+    core = ArtigoCoreEnv(corpus="demo")
+    knowledge = KnowledgeStore.open(find_knowledge(core.vocabulary.vocab_id))
+    plain = CandidateWrapper(core, knowledge, k=16, quotas=_quotas(16))
+    core2 = ArtigoCoreEnv(corpus="demo")
+    zipf = CandidateWrapper(core2, knowledge, k=16, quotas=_quotas(16), zipf=True)
+    a, _ = plain.reset(seed=3)
+    b, _ = zipf.reset(seed=3)
+    assert zipf.observation_space == plain.observation_space
+    for _ in range(6):
+        assert (plain.candidate_actions() == zipf.candidate_actions()).all()
+        m = a["cand_mask"].astype(bool)
+        fa, fb = a["cand_feats"][m], b["cand_feats"][m]
+        changed = [i for i in range(N_FEATURES) if not np.allclose(fa[:, i], fb[:, i])]
+        assert set(changed) <= {FEATURES.index("log_expected"), FEATURES.index("a2c_score")}
+        pz = b["cand_feats"][m, FEATURES.index("log_expected")]
+        assert np.isfinite(b["cand_feats"]).all() and (pz >= 0).all() and (pz <= 1).all()
+        i = int(np.flatnonzero(m)[0])
+        a, *_ = plain.step(i)
+        b, *_ = zipf.step(i)
+    db = zipf.builder._z_db.copy()
+    zipf.step(int(np.flatnonzero(b["cand_mask"])[0]))
+    assert (zipf.builder._z_db <= db + 1e-9).all()  # guessed words leave the denominators

@@ -1,0 +1,19 @@
+# DEC-129: the title-only LinUCB (DEC-126) with K = 256 and the zipf candidate features
+# (length-conditioned presence of the word among the hidden body / title gaps).
+name: a3-titleonly-ucb-zipf256
+agent: a3ucb
+hyperparams: {}
+corpus: c14d3b0bcf11e31b
+vocab: 6fb363af01d44ba0
+knowledge: 39468bf58c57713a
+ruleset: canonical
+scenario: train-default
+reward_terms: [[title_progress, 10.0]]
+gamma: 1.0
+k: 256
+zipf: true
+seed: 0
+total_episodes: 1500
+checkpoint_every_episodes: 100
+checkpoint_minutes: 30
+log_every: 20
