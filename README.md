@@ -6,8 +6,10 @@ every content word hidden, each guess reveals all occurrences of that word, and 
 when every content word of the **title** is revealed. The goal is to do it in as few guesses as
 possible.
 
-ArtigoEnv is a research platform for Reinforcement Learning (UFRRJ, 2026.2). It is under active
-development; the section [Status](#status) says what works today.
+ArtigoEnv is a research platform for Reinforcement Learning (UFRRJ, 2026.2). The environment
+class is `ArtigoCoreEnv` (`src/artigo_env/envs/core_env.py`), a `gymnasium.Env` with `__init__`,
+`reset`, `step`, `render`, `close` and `action_masks`. The section [Status](#status) has the
+final results.
 
 | | |
 |---|---|
@@ -33,22 +35,36 @@ written for this project) ships inside the package, so the environment works rig
 
 ## Quick start
 
+The loop below has the shape of the quick start on the Gymnasium home page. It is also in
+[`examples/quickstart.py`](examples/quickstart.py):
+
+```bash
+uv run python examples/quickstart.py
+```
+
 ```python
 import gymnasium as gym
 import numpy as np
 
 import artigo_env  # registers ArtigoEnv-v0
 
-env = gym.make("ArtigoEnv-v0")
-obs, info = env.reset(seed=0)
+env = gym.make("ArtigoEnv-v0", render_mode="ansi")
+observation, info = env.reset(seed=42)
 
-rng = np.random.default_rng(0)
-terminated = truncated = False
-while not (terminated or truncated):
-    mask = env.unwrapped.action_masks()  # False for lemmas already guessed
-    action = int(rng.choice(np.flatnonzero(mask)))
-    obs, reward, terminated, truncated, info = env.step(action)
+for _ in range(1000):
+    mask = env.unwrapped.action_masks().astype(np.int8)  # 0 for lemmas already guessed
+    action = env.action_space.sample(mask=mask)
+    observation, reward, terminated, truncated, info = env.step(action)
+
+    if terminated or truncated:
+        print(env.render())
+        observation, info = env.reset()
+
+env.close()
 ```
+
+A random guesser almost never reveals a title within 400 guesses; the reference and learning
+agents in [Wrappers, agents and training](#wrappers-agents-and-training) do better.
 
 To play as a human in the terminal:
 
@@ -87,6 +103,44 @@ Nothing about hidden words reaches the observation, the action mask or `info`. `
 the outcome of the last guess, the title progress, non-numeric screen data and configuration
 identifiers. Full episode data (the article and the trajectory) is available through
 `env.unwrapped.episode_record()` **after** the episode ends, for evaluation code only.
+
+## Starting state
+
+`reset(seed=...)` draws an article from the scenario (the packaged demo by default). Every content
+word of the title and the body starts hidden; stopwords, punctuation and, under the `canonical`
+ruleset, the length of every hidden word are visible from step 0 (the original game shows a
+length when the player clicks a hidden word). The history is empty and the mask allows every lemma
+of the vocabulary.
+
+## Rewards
+
+The core environment gives `-1` for every counted guess (hit or miss) and `0` for guesses that do
+not count, so the return of an episode is minus the number of guesses. Shaped and heuristic
+rewards are opt-in wrappers (see [Wrappers, agents and training](#wrappers-agents-and-training));
+evaluation always compares agents by the number of guesses, never by the training reward.
+
+## Episode end
+
+- **Termination**: every content word of the title is revealed (a win).
+- **Truncation**: 400 counted guesses (`max_steps`).
+
+## Arguments
+
+```python
+gym.make("ArtigoEnv-v0", corpus="demo", ruleset="canonical", scenario="demo", render_mode=None)
+```
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `corpus` | packaged demo | corpus build id or path (real builds live under `ARTIGO_DATA_ROOT`) |
+| `ruleset` | `"canonical"` | rules preset (table below) or a `Ruleset` object |
+| `scenario` | `"demo"` | which articles are drawn: `demo`, `train-default`, `eval-w-val`, `eval-w-test`, ... |
+| `vocab` | the build's | action vocabulary build |
+| `render_mode` | `None` | `"ansi"` returns the screen as text |
+| `mask_noops` | `True` | the mask removes repeated guesses |
+| `mask_in_info` | `False` | also put the mask in `info["action_mask"]` |
+| `max_steps` | `400` | truncation limit |
+| `worker_index`, `num_workers` | `0`, `1` | disjoint article streams for vectorized training |
 
 ## Rules and scenarios
 
@@ -220,6 +274,10 @@ The Monte Carlo learner (A4) did not learn. Vectorized throughput is 699 steps/s
 processes (target 1,000 not met; the bottleneck is the second pipe round trip for the masks).
 
 Not implemented: a free-text environment, synthetic articles and a graphical interface.
+
+## Version history
+
+- `v0`: initial version (December 2026).
 
 ## License
 
