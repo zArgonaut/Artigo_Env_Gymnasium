@@ -193,12 +193,33 @@ envs → wrappers → agents → evaluation → analysis`. The contract is check
 
 ## Status
 
-Working today: text core and lemmatizers, game engine and rulesets, corpus pipeline and compiled
-store, scenarios, action vocabulary, `ArtigoEnv-v0`, terminal play, reference agents, evaluation
-harness and reports, one-command self-test (`artigo-env selftest`), observation services, reward
-and candidate wrappers, learning agents and training runners.
+Implementation closed on 3 December 2026. Working: text core and lemmatizers, game engine and
+rulesets, corpus pipeline and compiled store, scenarios, action vocabulary, `ArtigoEnv-v0`,
+terminal play, observation services, reward and candidate wrappers, reference and learning
+agents, training runners with resume, evaluation harness, paired reports and a one-command
+self-test (`artigo-env selftest`).
 
-Not yet: a free-text environment, synthetic articles and a graphical interface.
+Results on the held-out Wikipedia test set (962 playable articles, limit of 400 guesses, paired
+by article; lower mean N is better):
+
+| Agent | Mean N | Win rate |
+|---|---|---|
+| A0 random by frequency | 397.5 | 1.5% |
+| A1 greedy by frequency | 393.0 | 3.6% |
+| A2 deductive | 381.7 | 9.5% |
+| Uniform choice among the 64 candidates | 379.8 | 10.2% |
+| A2c deductive with `context_c1` | 365.5 | 13.7% |
+| A5 SARSA (linear, A2c start, R4) | 363.9 | 13.6% |
+| A3 LinUCB (from zero weights, title reward) | 362.8 | 16.3% |
+| A6 MaskablePPO (from scratch) | 363.1 | 17.2% |
+| A2c with the `zipf` candidate features, K = 256 | 354.8 | 19.4% |
+
+The learners trained from zero weights beat uniform choice among the same candidates by 11 to 17
+guesses (Wilcoxon, Holm-corrected p < 1e-12); MaskablePPO beats A2c on win rate (p = 0.0055).
+The Monte Carlo learner (A4) did not learn. Vectorized throughput is 699 steps/s with 8
+processes (target 1,000 not met; the bottleneck is the second pipe round trip for the masks).
+
+Not implemented: a free-text environment, synthetic articles and a graphical interface.
 
 ## License
 
